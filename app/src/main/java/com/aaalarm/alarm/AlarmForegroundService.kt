@@ -361,6 +361,7 @@ class AlarmForegroundService : Service() {
             soundProfile = schedule.soundProfile,
             missionType = schedule.missionType,
             targetStepCount = schedule.targetStepCount,
+            targetShakeCount = schedule.targetShakeCount,
             registeredBarcodeValue = schedule.registeredBarcodeValue,
             registeredBarcodeFormat = schedule.registeredBarcodeFormat,
             allowSnooze = schedule.allowSnooze,

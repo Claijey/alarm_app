@@ -348,6 +348,7 @@ fun AlarmEditScreen(
                     }
                 },
                 onSelectTargetSteps = viewModel::onSelectTargetSteps,
+                onSelectTargetShakes = viewModel::onSelectTargetShakes,
                 onOpenBarcodeRegistration = viewModel::onOpenBarcodeRegistration,
                 onToggleAllowSnooze = viewModel::onToggleAllowSnooze,
                 onToggleWakeUpCheck = viewModel::onToggleWakeUpCheck,
@@ -516,6 +517,7 @@ private fun SecondaryAlarmSettingsSheet(
     schedule: AlarmSchedule,
     onSelectMissionType: (MissionType) -> Unit,
     onSelectTargetSteps: (Int) -> Unit,
+    onSelectTargetShakes: (Int) -> Unit,
     onOpenBarcodeRegistration: () -> Unit,
     onToggleAllowSnooze: (Boolean) -> Unit,
     onToggleWakeUpCheck: (Boolean) -> Unit,
@@ -544,43 +546,51 @@ private fun SecondaryAlarmSettingsSheet(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 1. Anti-Snooze Mission Selector
+        // 1. Anti-Snooze Mission Selector (clean 2x2 grid for 4 options)
         Text(
             text = "ANTİ-SNOOZE GÖREVİ",
             style = type.techLabel,
             color = colors.textTertiary,
         )
         Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MissionType.entries.forEach { mission ->
-                val selected = schedule.missionType == mission
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (selected) colors.amberAccent.copy(alpha = 0.16f) else colors.background,
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (selected) colors.amberAccent else colors.surfaceBorder,
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectMissionType(mission)
-                        }
-                        .padding(vertical = 11.dp, horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
+        val missionRows = listOf(
+            listOf(MissionType.QR_BARCODE, MissionType.STEP_COUNT),
+            listOf(MissionType.SHAKE, MissionType.NONE),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            missionRows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = mission.label,
-                        style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
-                        color = if (selected) colors.amberAccent else colors.textSecondary,
-                    )
+                    rowItems.forEach { mission ->
+                        val selected = schedule.missionType == mission
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) colors.amberAccent.copy(alpha = 0.16f) else colors.background,
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) colors.amberAccent else colors.surfaceBorder,
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectMissionType(mission)
+                                }
+                                .padding(vertical = 11.dp, horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = mission.label,
+                                style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
+                                color = if (selected) colors.amberAccent else colors.textSecondary,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -676,6 +686,44 @@ private fun SecondaryAlarmSettingsSheet(
                         ) {
                             Text(
                                 text = "$steps adım",
+                                style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
+                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            MissionType.SHAKE -> {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(15, 20, 30, 45).forEach { shakes ->
+                        val selected = schedule.targetShakeCount == shakes
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) colors.nightBlue.copy(alpha = 0.22f) else colors.background,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) colors.nightBlue else colors.surfaceBorder,
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectTargetShakes(shakes)
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "$shakes kez",
                                 style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
                                 color = if (selected) colors.textPrimary else colors.textSecondary,
                             )

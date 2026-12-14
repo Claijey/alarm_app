@@ -35,6 +35,7 @@
 ### 3. Anti-Snooze Missions
 - **QR / Barcode Mission (`BarcodeScannerView`):** Built with **CameraX** + offline **ML Kit Barcode Scanning** (`EAN-13`, `EAN-8`, `UPC`, `CODE-128`, `QR`, etc.) + dark-bathroom flashlight toggle. Register a reference barcode during setup; the ringing alarm cannot be dismissed until the exact code is scanned. Includes a **20-second audio duck** during scanning that automatically ramps back up if not completed in time.
 - **Step Mission (`StepMissionTracker`):** Real-time remaining step gauge (default **15 steps**) powered by hardware `Sensor.TYPE_STEP_COUNTER` with automatic gravity-filtered `Sensor.TYPE_ACCELEROMETER` fallback.
+- **Shake Mission (`ShakeMissionTracker`):** Real-time remaining shake gauge (15 / **20** / 30 / 45 shakes) powered by accelerometer G-force peak detection with debounce and per-shake haptic pulse.
 - **Classic Snooze Disabled by Default:** Optional toggle tucked in the secondary settings bottom sheet.
 - **30-Second Continuous Hold Emergency Exit (`EmergencyHoldButton`):** Safety escape hatch if a registered barcode is lost—lifting the finger early resets progress.
 - **5-Minute Wake-Up Check (`WakeUpCheckActivity`):** Fires 5 minutes after dismissal with a 30-second `"Ayaktayım"` confirmation window; an authoritative service-side watchdog restarts the full alarm if unconfirmed.

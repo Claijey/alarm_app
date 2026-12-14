@@ -1,6 +1,7 @@
 package com.aaalarm.alarm
 
 import androidx.compose.runtime.Immutable
+import com.aaalarm.model.DEFAULT_SHAKE_MISSION_TARGET
 import com.aaalarm.model.DEFAULT_STEP_MISSION_TARGET
 import com.aaalarm.model.MissionType
 import com.aaalarm.model.SoundProfile
@@ -53,6 +54,7 @@ data class ActiveAlarmSession(
     val soundProfile: SoundProfile,
     val missionType: MissionType = MissionType.STEP_COUNT,
     val targetStepCount: Int = DEFAULT_STEP_MISSION_TARGET,
+    val targetShakeCount: Int = DEFAULT_SHAKE_MISSION_TARGET,
     val registeredBarcodeValue: String? = null,
     val registeredBarcodeFormat: String? = null,
     val allowSnooze: Boolean = false,
@@ -67,8 +69,11 @@ data class ActiveAlarmSession(
     val hasActiveStepMission: Boolean
         get() = missionType == MissionType.STEP_COUNT && targetStepCount > 0
 
+    val hasActiveShakeMission: Boolean
+        get() = missionType == MissionType.SHAKE && targetShakeCount > 0
+
     val requiresMissionToDismiss: Boolean
-        get() = hasActiveBarcodeMission || hasActiveStepMission
+        get() = hasActiveBarcodeMission || hasActiveStepMission || hasActiveShakeMission
 }
 
 /**

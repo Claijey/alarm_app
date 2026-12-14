@@ -451,4 +451,38 @@ object AppIcons {
             }
         }.build()
     }
+
+    val ShakePhone: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ShakePhone",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // Minimal phone body
+                moveTo(9.5f, 4.5f)
+                horizontalLineTo(14.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 16f, 6f)
+                verticalLineTo(18f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 14.5f, 19.5f)
+                horizontalLineTo(9.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 8f, 18f)
+                verticalLineTo(6f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9.5f, 4.5f)
+                close()
+                // Subtle home indicator line
+                moveTo(11f, 17f); lineTo(13f, 17f)
+                // Left & right motion arcs
+                moveTo(5.2f, 8.5f); lineTo(4f, 12f); lineTo(5.2f, 15.5f)
+                moveTo(18.8f, 8.5f); lineTo(20f, 12f); lineTo(18.8f, 15.5f)
+            }
+        }.build()
+    }
 }

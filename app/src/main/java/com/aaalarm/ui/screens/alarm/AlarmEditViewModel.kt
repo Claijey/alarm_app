@@ -121,6 +121,19 @@ class AlarmEditViewModel @Inject constructor(
         }
     }
 
+    fun onSelectTargetShakes(shakes: Int) {
+        _uiState.update { state ->
+            state.copy(
+                draft = state.draft.copy(
+                    missionType = MissionType.SHAKE,
+                    targetShakeCount = shakes,
+                ),
+                hasUnsavedChanges = true,
+                showSavedBanner = false,
+            )
+        }
+    }
+
     fun onOpenBarcodeRegistration() {
         _uiState.update { it.copy(isBarcodeRegistrationOpen = true) }
     }

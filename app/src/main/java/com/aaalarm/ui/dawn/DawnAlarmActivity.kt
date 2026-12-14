@@ -75,9 +75,13 @@ import com.aaalarm.alarm.AlarmForegroundService
 import com.aaalarm.alarm.AlarmSessionState
 import com.aaalarm.model.PRIMARY_ALARM_ID
 import com.aaalarm.model.formatClockTime
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import com.aaalarm.ui.components.AppIcons
 import com.aaalarm.ui.missions.BarcodeScannerView
 import com.aaalarm.ui.missions.EmergencyHoldButton
+import com.aaalarm.ui.missions.ShakeMissionTracker
 import com.aaalarm.ui.missions.StepMissionTracker
 import com.aaalarm.ui.theme.AAALarmTheme
 import kotlinx.coroutines.delay
@@ -464,44 +468,66 @@ private fun DawnAlarmScreen(
                 )
             }
 
-            // Center Clock + Live Step Mission Counter (when Step Mission is active)
+            // Center Clock + Live Step / Shake Mission Counter
+            val hasCenterGauge = phase == ActiveAlarmPhase.RINGING &&
+                (session?.hasActiveStepMission == true || session?.hasActiveShakeMission == true)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = currentClockText,
                     style = type.clockHero.copy(
-                        fontSize = if (phase == ActiveAlarmPhase.RINGING && session?.hasActiveStepMission == true) 56.sp else 72.sp,
-                        lineHeight = if (phase == ActiveAlarmPhase.RINGING && session?.hasActiveStepMission == true) 62.sp else 78.sp,
+                        fontSize = if (hasCenterGauge) 56.sp else 72.sp,
+                        lineHeight = if (hasCenterGauge) 62.sp else 78.sp,
                     ),
                     color = fgPrimary,
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (phase == ActiveAlarmPhase.RINGING && session?.hasActiveStepMission == true) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    ActiveStepMissionGauge(
-                        targetSteps = session.targetStepCount,
-                        fgPrimary = fgPrimary,
-                        fgSecondary = fgSecondary,
-                        ringTrack = controlBorder,
-                        onCompleted = {
-                            if (!missionDismissed) {
-                                missionDismissed = true
-                                onDismiss(false)
-                            }
-                        },
-                    )
-                } else {
-                    val subtitle = when {
-                        phase == ActiveAlarmPhase.DAWN -> "Alarm ${formatClockTime(wakeMinutes)} · Işık artıyor"
-                        session?.hasActiveBarcodeMission == true -> "Kapatmak için kayıtlı ${session.registeredBarcodeFormat ?: "QR/Barkod"} okutun"
-                        else -> session?.soundProfile?.label ?: "Sıcak Şafak"
+                when {
+                    phase == ActiveAlarmPhase.RINGING && session?.hasActiveStepMission == true -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ActiveStepMissionGauge(
+                            targetSteps = session.targetStepCount,
+                            fgPrimary = fgPrimary,
+                            fgSecondary = fgSecondary,
+                            ringTrack = controlBorder,
+                            onCompleted = {
+                                if (!missionDismissed) {
+                                    missionDismissed = true
+                                    onDismiss(false)
+                                }
+                            },
+                        )
                     }
-                    Text(
-                        text = subtitle,
-                        style = type.numericBody,
-                        color = fgSecondary,
-                    )
+
+                    phase == ActiveAlarmPhase.RINGING && session?.hasActiveShakeMission == true -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ActiveShakeMissionGauge(
+                            targetShakes = session.targetShakeCount,
+                            fgPrimary = fgPrimary,
+                            fgSecondary = fgSecondary,
+                            ringTrack = controlBorder,
+                            onCompleted = {
+                                if (!missionDismissed) {
+                                    missionDismissed = true
+                                    onDismiss(false)
+                                }
+                            },
+                        )
+                    }
+
+                    else -> {
+                        val subtitle = when {
+                            phase == ActiveAlarmPhase.DAWN -> "Alarm ${formatClockTime(wakeMinutes)} · Işık artıyor"
+                            session?.hasActiveBarcodeMission == true -> "Kapatmak için kayıtlı ${session.registeredBarcodeFormat ?: "QR/Barkod"} okutun"
+                            else -> session?.soundProfile?.label ?: "Sıcak Şafak"
+                        }
+                        Text(
+                            text = subtitle,
+                            style = type.numericBody,
+                            color = fgSecondary,
+                        )
+                    }
                 }
             }
 
@@ -586,7 +612,7 @@ private fun DawnAlarmScreen(
                         )
                     }
 
-                    session?.hasActiveStepMission == true -> {
+                    session?.hasActiveStepMission == true || session?.hasActiveShakeMission == true -> {
                         if (session.allowSnooze) {
                             SnoozePill(
                                 label = "${AlarmConstants.SNOOZE_DURATION_MINUTES} DK ERTELE",
@@ -731,6 +757,123 @@ private fun ActiveStepMissionGauge(
             )
             Text(
                 text = "$sensorLabel  ·  $completedSteps / $targetSteps",
+                style = type.techLabelNumeric,
+                color = fgSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveShakeMissionGauge(
+    targetShakes: Int,
+    fgPrimary: Color,
+    fgSecondary: Color,
+    ringTrack: Color,
+    onCompleted: () -> Unit,
+) {
+    val context = LocalContext.current
+    val type = AAALarmTheme.type
+    val haptic = LocalHapticFeedback.current
+
+    var completedShakes by remember { mutableIntStateOf(0) }
+    var pulseActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(completedShakes) {
+        if (completedShakes > 0) {
+            pulseActive = true
+            delay(130L)
+            pulseActive = false
+        }
+    }
+
+    val ringScale by animateFloatAsState(
+        targetValue = if (pulseActive) 1.06f else 1f,
+        animationSpec = spring(stiffness = 650f),
+        label = "shakePulseScale",
+    )
+
+    DisposableEffect(targetShakes) {
+        val tracker = ShakeMissionTracker(context) { shakes, _ ->
+            completedShakes = shakes
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (shakes >= targetShakes) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onCompleted()
+            }
+        }
+        tracker.start()
+        onDispose { tracker.stop() }
+    }
+
+    val remainingShakes = (targetShakes - completedShakes).coerceAtLeast(0)
+    val progress = (completedShakes.toFloat() / targetShakes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(172.dp)
+                .graphicsLayer(scaleX = ringScale, scaleY = ringScale),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeW = 5.dp.toPx()
+                val inset = strokeW / 2f
+                val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                val center = Offset(size.width / 2f, size.height / 2f)
+
+                drawArc(
+                    color = ringTrack,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokeW),
+                )
+
+                rotate(degrees = -90f, pivot = center) {
+                    drawArc(
+                        color = fgPrimary,
+                        startAngle = 0f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                    )
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = remainingShakes.toString(),
+                    style = type.clockDisplay,
+                    color = fgPrimary,
+                )
+                Text(
+                    text = "KALAN SALLAMA",
+                    style = type.techLabel,
+                    color = fgSecondary,
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = AppIcons.ShakePhone,
+                contentDescription = null,
+                tint = fgSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "TELEFONU SALLA  ·  $completedShakes / $targetShakes",
                 style = type.techLabelNumeric,
                 color = fgSecondary,
             )

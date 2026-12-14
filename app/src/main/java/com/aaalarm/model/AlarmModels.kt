@@ -8,6 +8,7 @@ const val SLEEP_CYCLE_MINUTES = 90
 const val FALL_ASLEEP_BUFFER_MINUTES = 15
 const val PRIMARY_ALARM_ID = 1L
 const val DEFAULT_STEP_MISSION_TARGET = 15
+const val DEFAULT_SHAKE_MISSION_TARGET = 20
 
 enum class Weekday(
     val shortLabel: String,
@@ -51,6 +52,7 @@ enum class SoundProfile(val label: String, val subtitle: String) {
 enum class MissionType(val label: String, val shortLabel: String) {
     QR_BARCODE("QR / Barkod", "Barkod"),
     STEP_COUNT("Adım Atma", "Adım"),
+    SHAKE("Sallama", "Sallama"),
     NONE("Görev Yok", "Kapalı");
 
     companion object {
@@ -73,6 +75,7 @@ data class AlarmSchedule(
     val progressiveVibration: Boolean = true,
     val missionType: MissionType = MissionType.STEP_COUNT,
     val targetStepCount: Int = DEFAULT_STEP_MISSION_TARGET,
+    val targetShakeCount: Int = DEFAULT_SHAKE_MISSION_TARGET,
     val registeredBarcodeValue: String? = null,
     val registeredBarcodeFormat: String? = null,
     val allowSnooze: Boolean = false,
@@ -110,6 +113,7 @@ data class AlarmSchedule(
                 "Barkod (Kod bekleniyor)"
             }
             MissionType.STEP_COUNT -> "$targetStepCount Adım"
+            MissionType.SHAKE -> "$targetShakeCount Sallama"
             MissionType.NONE -> "Görev yok"
         }
 }

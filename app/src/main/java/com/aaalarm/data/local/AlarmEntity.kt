@@ -3,6 +3,7 @@ package com.aaalarm.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.aaalarm.model.AlarmSchedule
+import com.aaalarm.model.DEFAULT_SHAKE_MISSION_TARGET
 import com.aaalarm.model.DEFAULT_STEP_MISSION_TARGET
 import com.aaalarm.model.DawnDurationOption
 import com.aaalarm.model.MissionType
@@ -26,6 +27,7 @@ data class AlarmEntity(
     val progressiveVibration: Boolean = true,
     val missionTypeName: String = MissionType.STEP_COUNT.name,
     val targetStepCount: Int = DEFAULT_STEP_MISSION_TARGET,
+    val targetShakeCount: Int = DEFAULT_SHAKE_MISSION_TARGET,
     val registeredBarcodeValue: String? = null,
     val registeredBarcodeFormat: String? = null,
     val allowSnooze: Boolean = false,
@@ -45,6 +47,7 @@ data class AlarmEntity(
         progressiveVibration = progressiveVibration,
         missionType = MissionType.fromName(missionTypeName),
         targetStepCount = targetStepCount,
+        targetShakeCount = targetShakeCount,
         registeredBarcodeValue = registeredBarcodeValue,
         registeredBarcodeFormat = registeredBarcodeFormat,
         allowSnooze = allowSnooze,
@@ -66,6 +69,7 @@ data class AlarmEntity(
             progressiveVibration = schedule.progressiveVibration,
             missionTypeName = schedule.missionType.name,
             targetStepCount = schedule.targetStepCount,
+            targetShakeCount = schedule.targetShakeCount,
             registeredBarcodeValue = schedule.registeredBarcodeValue,
             registeredBarcodeFormat = schedule.registeredBarcodeFormat,
             allowSnooze = schedule.allowSnooze,
