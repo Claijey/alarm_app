@@ -1,0 +1,76 @@
+package com.aaalarm.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import com.aaalarm.model.AlarmSchedule
+import com.aaalarm.model.DEFAULT_STEP_MISSION_TARGET
+import com.aaalarm.model.DawnDurationOption
+import com.aaalarm.model.MissionType
+import com.aaalarm.model.PRIMARY_ALARM_ID
+import com.aaalarm.model.SoundProfile
+import com.aaalarm.model.maskToRepeatDays
+import com.aaalarm.model.repeatDaysToMask
+
+@Entity(tableName = "alarms")
+data class AlarmEntity(
+    @PrimaryKey
+    val id: Long = PRIMARY_ALARM_ID,
+    val bedtimeMinutes: Int,
+    val wakeMinutes: Int,
+    val isEnabled: Boolean,
+    val repeatDaysMask: Int,
+    val dawnDurationMinutes: Int,
+    val soundProfileName: String,
+    val customSoundUri: String? = null,
+    val customSoundTitle: String? = null,
+    val progressiveVibration: Boolean = true,
+    val missionTypeName: String = MissionType.STEP_COUNT.name,
+    val targetStepCount: Int = DEFAULT_STEP_MISSION_TARGET,
+    val registeredBarcodeValue: String? = null,
+    val registeredBarcodeFormat: String? = null,
+    val allowSnooze: Boolean = false,
+    val wakeUpCheckEnabled: Boolean = true,
+    val nextTriggerAtMillis: Long = 0L,
+) {
+    fun toDomain(): AlarmSchedule = AlarmSchedule(
+        id = id,
+        bedtimeMinutes = bedtimeMinutes,
+        wakeMinutes = wakeMinutes,
+        isEnabled = isEnabled,
+        repeatDays = maskToRepeatDays(repeatDaysMask),
+        dawnDuration = DawnDurationOption.fromMinutes(dawnDurationMinutes),
+        soundProfile = SoundProfile.fromName(soundProfileName),
+        customSoundUri = customSoundUri,
+        customSoundTitle = customSoundTitle,
+        progressiveVibration = progressiveVibration,
+        missionType = MissionType.fromName(missionTypeName),
+        targetStepCount = targetStepCount,
+        registeredBarcodeValue = registeredBarcodeValue,
+        registeredBarcodeFormat = registeredBarcodeFormat,
+        allowSnooze = allowSnooze,
+        wakeUpCheckEnabled = wakeUpCheckEnabled,
+        nextTriggerAtMillis = nextTriggerAtMillis,
+    )
+
+    companion object {
+        fun fromDomain(schedule: AlarmSchedule): AlarmEntity = AlarmEntity(
+            id = schedule.id,
+            bedtimeMinutes = schedule.bedtimeMinutes,
+            wakeMinutes = schedule.wakeMinutes,
+            isEnabled = schedule.isEnabled,
+            repeatDaysMask = repeatDaysToMask(schedule.repeatDays),
+            dawnDurationMinutes = schedule.dawnDuration.minutes,
+            soundProfileName = schedule.soundProfile.name,
+            customSoundUri = schedule.customSoundUri,
+            customSoundTitle = schedule.customSoundTitle,
+            progressiveVibration = schedule.progressiveVibration,
+            missionTypeName = schedule.missionType.name,
+            targetStepCount = schedule.targetStepCount,
+            registeredBarcodeValue = schedule.registeredBarcodeValue,
+            registeredBarcodeFormat = schedule.registeredBarcodeFormat,
+            allowSnooze = schedule.allowSnooze,
+            wakeUpCheckEnabled = schedule.wakeUpCheckEnabled,
+            nextTriggerAtMillis = schedule.nextTriggerAtMillis,
+        )
+    }
+}
