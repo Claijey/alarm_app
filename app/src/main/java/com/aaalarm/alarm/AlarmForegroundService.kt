@@ -69,6 +69,7 @@ class AlarmForegroundService : Service() {
 
     private fun handleStartDawn(intent: Intent) {
         AlarmWakeLock.acquire(this)
+        AlarmWakeLock.acquireScreenWake(this)
         cancelWakeUpCheckWatchdog()
 
         val alarmId = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_ID, PRIMARY_ALARM_ID)
@@ -170,6 +171,7 @@ class AlarmForegroundService : Service() {
 
     private fun handleTriggerAlarm(intent: Intent) {
         AlarmWakeLock.acquire(this)
+        AlarmWakeLock.acquireScreenWake(this)
         cancelWakeUpCheckWatchdog()
 
         val alarmId = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_ID, PRIMARY_ALARM_ID)
@@ -223,6 +225,7 @@ class AlarmForegroundService : Service() {
 
     private fun handleWakeUpCheck(intent: Intent) {
         AlarmWakeLock.acquire(this)
+        AlarmWakeLock.acquireScreenWake(this)
         cancelWakeUpCheckWatchdog()
 
         val alarmId = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_ID, PRIMARY_ALARM_ID)

@@ -183,25 +183,40 @@ class DawnAlarmActivity : ComponentActivity() {
         setIntent(intent)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            // Activity is now visible and FLAG_KEEP_SCREEN_ON holds the screen lit; release WakeLock
+            com.aaalarm.alarm.AlarmWakeLock.releaseScreenWake()
+        }
+    }
+
+    @Suppress("DEPRECATION")
     private fun configureLockScreenWindow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyWindowBrightness(0.05f)
+        // Apply window flags across all API levels for maximum OEM (Xiaomi/HyperOS/Samsung) compatibility
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
+
+        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (!powerManager.isInteractive) {
+            com.aaalarm.alarm.AlarmWakeLock.acquireScreenWake(this, 10_000L)
+        }
+
+        // Start dawn at minimal 0.01f brightness
+        applyWindowBrightness(0.01f)
     }
 
     private fun applyWindowBrightness(brightness: Float) {
-        val clamped = brightness.coerceIn(0.05f, 1.0f)
+        val clamped = brightness.coerceIn(0.01f, 1.0f)
         val attrs = window.attributes
-        if (kotlin.math.abs(attrs.screenBrightness - clamped) >= 0.005f) {
+        if (kotlin.math.abs(attrs.screenBrightness - clamped) >= 0.004f) {
             attrs.screenBrightness = clamped
             window.attributes = attrs
         }
@@ -214,6 +229,7 @@ class DawnAlarmActivity : ComponentActivity() {
     }
 
     private fun finishAndRestoreBrightness() {
+        com.aaalarm.alarm.AlarmWakeLock.releaseScreenWake()
         restoreSystemBrightness()
         if (!isFinishing) {
             finish()
@@ -234,6 +250,7 @@ class DawnAlarmActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        com.aaalarm.alarm.AlarmWakeLock.releaseScreenWake()
         restoreSystemBrightness()
         super.onDestroy()
     }
@@ -290,8 +307,8 @@ private fun DawnAlarmScreen(
         }
     }
 
-    // Apply smooth brightness ramp: 0.05 -> 1.0
-    val targetBrightness = (0.05f + 0.95f * dawnProgress).coerceIn(0.05f, 1.0f)
+    // Apply smooth brightness ramp: 0.01f (dimmest) -> 1.0f (full daylight)
+    val targetBrightness = (0.01f + 0.99f * dawnProgress).coerceIn(0.01f, 1.0f)
     LaunchedEffect(targetBrightness) {
         onApplyBrightness(targetBrightness)
     }

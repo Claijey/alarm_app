@@ -82,11 +82,15 @@ class AlarmScheduler @Inject constructor(
             repeatDays = schedule.repeatDays,
         )
 
-        val dawnTriggerMillis = computePreAlarmTriggerMillis(
-            alarmTriggerMillis = alarmTriggerMillis,
-            nowMillis = nowMillis,
-            leadMinutes = schedule.dawnDuration.minutes,
-        )
+        val dawnTriggerMillis = if (schedule.dawnEnabled) {
+            computePreAlarmTriggerMillis(
+                alarmTriggerMillis = alarmTriggerMillis,
+                nowMillis = nowMillis,
+                leadMinutes = schedule.dawnDuration.minutes,
+            )
+        } else {
+            null
+        }
 
         val preWakeTriggerMillis = if (schedule.preWakeNatureEnabled) {
             computePreAlarmTriggerMillis(

@@ -33,7 +33,7 @@ object AlarmConstants {
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
     const val EXTRA_SKIP_WAKE_UP_CHECK = "extra_skip_wake_up_check"
 
-    const val CHANNEL_ALARM_ID = "aaalarm_active_alarm_v1"
+    const val CHANNEL_ALARM_ID = "aaalarm_active_alarm_v2"
     const val NOTIFICATION_ID_ALARM = 4201
     const val SNOOZE_DURATION_MINUTES = 5
     const val AUDIO_RAMP_DURATION_MS = 75_000L          // 75 seconds (60-90s spec)

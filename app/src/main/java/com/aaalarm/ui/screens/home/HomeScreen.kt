@@ -242,7 +242,7 @@ private fun ActiveAlarmCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                val dawnTag = if (schedule.dawnDuration != DawnDurationOption.OFF) {
+                val dawnTag = if (schedule.dawnEnabled) {
                     " · ŞAFAK ${schedule.dawnDuration.label.uppercase()}"
                 } else {
                     ""

@@ -7,7 +7,8 @@ import androidx.core.content.ContextCompat
 
 /**
  * Receives AlarmManager.setAlarmClock() broadcasts for Dawn Simulation, Pre-Wake Nature Sound,
- * Main Alarm, and 5-minute Wake-Up Check, immediately elevating to AlarmForegroundService under WakeLock.
+ * Main Alarm, and 5-minute Wake-Up Check, immediately acquiring CPU & Screen WakeLocks and
+ * elevating to AlarmForegroundService.
  */
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -21,7 +22,13 @@ class AlarmReceiver : BroadcastReceiver() {
         )
         if (action !in supported) return
 
+        // Keep CPU awake across BroadcastReceiver -> ForegroundService handoff
         AlarmWakeLock.acquire(context)
+
+        // Physically energize a turned-off locked screen for visual Dawn / Alarm / Wake-Up triggers
+        if (action != AlarmConstants.ACTION_START_PRE_WAKE_NATURE) {
+            AlarmWakeLock.acquireScreenWake(context)
+        }
 
         val serviceIntent = Intent(context, AlarmForegroundService::class.java).apply {
             this.action = action

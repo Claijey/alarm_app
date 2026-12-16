@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase
         AlarmEntity::class,
         SleepSessionEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AAALarmDatabase : RoomDatabase() {

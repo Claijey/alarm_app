@@ -194,10 +194,23 @@ class AlarmEditViewModel @Inject constructor(
         }
     }
 
+    fun onToggleDawnEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                draft = state.draft.copy(dawnEnabled = enabled),
+                hasUnsavedChanges = true,
+                showSavedBanner = false,
+            )
+        }
+    }
+
     fun onSelectDawnDuration(option: DawnDurationOption) {
         _uiState.update { state ->
             state.copy(
-                draft = state.draft.copy(dawnDuration = option),
+                draft = state.draft.copy(
+                    dawnEnabled = true,
+                    dawnDuration = option,
+                ),
                 hasUnsavedChanges = true,
                 showSavedBanner = false,
             )

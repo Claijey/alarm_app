@@ -192,7 +192,7 @@ fun PermissionWizardScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Xiaomi / MIUI / HyperOS & Manufacturer Background Helper Card
+        // Xiaomi / MIUI / HyperOS Lockscreen & Background Pop-Up Reminder Card
         BedsideCard(
             onClick = { PermissionHelper.openXiaomiLockscreenAndAutostart(context) },
             contentPadding = 18.dp,
@@ -204,28 +204,33 @@ fun PermissionWizardScreen(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = if (audit.isXiaomiDevice) {
-                            "XIAOMI / HYPEROS ÖZEL İZİNLER"
+                            "XIAOMI / HYPEROS ZORUNLU KİLİT EKRANI İZİNLERİ"
                         } else {
-                            "ÜRETİCİ ARKA PLAN & KİLİT EKRANI"
+                            "XIAOMI / MIUI / ÜRETİCİ KİLİT EKRANI İZİNLERİ"
                         },
                         style = type.techLabel,
-                        color = colors.nightBlue,
+                        color = colors.amberAccent,
                     )
                     Text(
-                        text = "Kilit ekranında göster, arka planda açılır pencere ve Otomatik Başlatma izinlerini kontrol edin.",
+                        text = "Xiaomi cihazlarda bu iki izin kapalıyken tam ekran şafak (FullScreenIntent) engellenir:",
                         style = type.numericCaption,
                         color = colors.textSecondary,
+                    )
+                    Text(
+                        text = "• Kilit ekranında göster\n• Arka planda çalışırken açılır pencereleri göster\n• Otomatik Başlatma (Autostart)",
+                        style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Icon(
                     imageVector = AppIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
+                    contentDescription = "Xiaomi izin ayarlarını aç",
+                    tint = colors.amberAccent,
                     modifier = Modifier.size(18.dp),
                 )
             }

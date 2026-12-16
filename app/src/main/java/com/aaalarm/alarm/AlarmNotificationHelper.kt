@@ -95,12 +95,13 @@ object AlarmNotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(System.currentTimeMillis())
             .setOngoing(true)
             .setAutoCancel(false)
-            .setSilent(true)
+            .setDefaults(0)
             .setContentIntent(fullScreenPendingIntent)
 
-        // Only wake the lock screen with full-screen intent when Dawn, Ringing, or WakeUpCheck is active
+        // Wake the locked display via high-priority FullScreenIntent for Dawn, Ringing, and WakeUpCheck
         if (session.phase != ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY) {
             builder.setFullScreenIntent(fullScreenPendingIntent, true)
         }

@@ -28,7 +28,9 @@ enum class Weekday(
 }
 
 enum class DawnDurationOption(val minutes: Int, val label: String) {
-    OFF(0, "Kapalı"),
+    ONE_TEST(1, "1 dk"),
+    FIVE(5, "5 dk"),
+    TEN(10, "10 dk"),
     FIFTEEN(15, "15 dk"),
     TWENTY(20, "20 dk"),
     THIRTY(30, "30 dk");
@@ -128,7 +130,8 @@ data class AlarmSchedule(
     val wakeMinutes: Int,    // 0..1439 (e.g., 07:00 = 420)
     val isEnabled: Boolean,
     val repeatDays: Set<Weekday>,
-    val dawnDuration: DawnDurationOption,
+    val dawnEnabled: Boolean = true,
+    val dawnDuration: DawnDurationOption = DawnDurationOption.FIFTEEN,
     val preWakeNatureEnabled: Boolean = true,
     val preWakeDuration: PreWakeDurationOption = PreWakeDurationOption.FIFTEEN,
     val preWakeNatureSound: PreWakeNatureSound = PreWakeNatureSound.FOREST_BIRDS,

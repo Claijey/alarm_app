@@ -239,13 +239,56 @@ fun AlarmEditScreen(
 
         Spacer(modifier = Modifier.height(spacing.sectionGap))
 
-        // Compact Mission & Secondary Settings Summary Bar (opens Modal Bottom Sheet)
-        BedsideCard(
-            onClick = viewModel::onOpenSettingsSheet,
-            contentPadding = 18.dp,
-        ) {
+        // Flat Settings & Dawn Mode Toggle Card (Zero nested cards)
+        BedsideCard(contentPadding = 18.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Sun,
+                        contentDescription = null,
+                        tint = if (state.draft.dawnEnabled) colors.amberAccent else colors.textTertiary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Şafak Modu",
+                            style = type.body.copy(fontWeight = FontWeight.Medium),
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = if (state.draft.dawnEnabled) {
+                                "Alarmdan ${state.draft.dawnDuration.label} önce kilitli ekranı uyandırır"
+                            } else {
+                                "Kapalı · Yalnızca ana alarm çalar"
+                            },
+                            style = type.numericCaption,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                BedsideSwitch(
+                    checked = state.draft.dawnEnabled,
+                    onCheckedChange = viewModel::onToggleDawnEnabled,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HairlineDivider()
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.onOpenSettingsSheet() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -254,12 +297,13 @@ fun AlarmEditScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "GÖREV · ŞAFAK · TEKRAR",
+                        text = "GÖREV · SÜRE · SES · TEKRAR",
                         style = type.techLabel,
                         color = colors.textTertiary,
                     )
+                    val dawnLabel = if (state.draft.dawnEnabled) "Şafak ${state.draft.dawnDuration.label}" else "Şafak Kapalı"
                     Text(
-                        text = "${state.draft.missionSummaryLabel}  ·  Şafak ${state.draft.dawnDuration.label}  ·  ${formatRepeatDays(state.draft.repeatDays)}",
+                        text = "${state.draft.missionSummaryLabel}  ·  $dawnLabel  ·  ${formatRepeatDays(state.draft.repeatDays)}",
                         style = type.numericCaption,
                         color = colors.textPrimary,
                     )
@@ -355,6 +399,7 @@ fun AlarmEditScreen(
                 onToggleAllowSnooze = viewModel::onToggleAllowSnooze,
                 onToggleWakeUpCheck = viewModel::onToggleWakeUpCheck,
                 onToggleDay = viewModel::onToggleRepeatDay,
+                onToggleDawnEnabled = viewModel::onToggleDawnEnabled,
                 onSelectDawnDuration = viewModel::onSelectDawnDuration,
                 onTogglePreWakeNature = viewModel::onTogglePreWakeNature,
                 onSelectPreWakeDuration = viewModel::onSelectPreWakeDuration,
@@ -527,6 +572,7 @@ private fun SecondaryAlarmSettingsSheet(
     onToggleAllowSnooze: (Boolean) -> Unit,
     onToggleWakeUpCheck: (Boolean) -> Unit,
     onToggleDay: (Weekday) -> Unit,
+    onToggleDawnEnabled: (Boolean) -> Unit,
     onSelectDawnDuration: (DawnDurationOption) -> Unit,
     onTogglePreWakeNature: (Boolean) -> Unit,
     onSelectPreWakeDuration: (PreWakeDurationOption) -> Unit,
@@ -845,43 +891,72 @@ private fun SecondaryAlarmSettingsSheet(
         HairlineDivider()
         Spacer(modifier = Modifier.height(20.dp))
 
-        // 3. Dawn Simulation Duration (Off / 15 / 20 / 30 min)
-        Text(
-            text = "ŞAFAK SİMÜLASYONU SÜRESİ",
-            style = type.techLabel,
-            color = colors.textTertiary,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+        // 3. Dawn Simulation Switch & Duration (1 / 5 / 10 / 15 / 20 / 30 min)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            DawnDurationOption.entries.forEach { option ->
-                val selected = schedule.dawnDuration == option
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (selected) colors.amberAccent.copy(alpha = 0.16f) else colors.background,
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (selected) colors.amberAccent else colors.surfaceBorder,
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectDawnDuration(option)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Şafak Modu",
+                    style = type.body.copy(fontWeight = FontWeight.Medium),
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = "Kilitli ekranı otomatik uyandırır ve %1 -> %100 parlatır",
+                    style = type.numericCaption,
+                    color = colors.textSecondary,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            BedsideSwitch(
+                checked = schedule.dawnEnabled,
+                onCheckedChange = onToggleDawnEnabled,
+            )
+        }
+
+        if (schedule.dawnEnabled) {
+            Spacer(modifier = Modifier.height(14.dp))
+            val dawnRows = listOf(
+                listOf(DawnDurationOption.ONE_TEST, DawnDurationOption.FIVE, DawnDurationOption.TEN),
+                listOf(DawnDurationOption.FIFTEEN, DawnDurationOption.TWENTY, DawnDurationOption.THIRTY),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                dawnRows.forEach { rowOptions ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowOptions.forEach { option ->
+                            val selected = schedule.dawnDuration == option
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) colors.amberAccent.copy(alpha = 0.16f) else colors.background,
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) colors.amberAccent else colors.surfaceBorder,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectDawnDuration(option)
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (option == DawnDurationOption.ONE_TEST) "1 dk (Test)" else option.label,
+                                    style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
+                                    color = if (selected) colors.amberAccent else colors.textSecondary,
+                                )
+                            }
                         }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option.label,
-                        style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
-                        color = if (selected) colors.amberAccent else colors.textSecondary,
-                    )
+                    }
                 }
             }
         }

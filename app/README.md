@@ -6,7 +6,7 @@ AAALarm Android uygulamasının Jetpack Compose + MVVM + Room + Hilt + Alarm/Şa
 
 - `com.aaalarm.AAALarmApplication` — `@HiltAndroidApp` giriş noktası, bildirim kanalları, pasif ekran/şarj dinleyici ve Sleep API kaydı.
 - `com.aaalarm.MainActivity` — `@AndroidEntryPoint` edge-to-edge ana aktivite.
-- `com.aaalarm.di` — `AppModule` (Room v5, `AlarmDao`, `SleepSessionDao`, `AlarmManager`).
+- `com.aaalarm.di` — `AppModule` (Room v6, `AlarmDao`, `SleepSessionDao`, `AlarmManager`).
 - `com.aaalarm.data` & `com.aaalarm.data.local` — `AlarmEntity`, `AlarmDao`, `SleepSessionEntity`, `SleepSessionDao`, `AAALarmDatabase`, `AlarmRepository`, `SleepRepository`, `OnboardingPreferences`.
 - `com.aaalarm.domain` — `SleepCoachUseCase` (7 günlük özet, 0–100 tutarlılık skoru, 90 dk döngü hesabı, >45 dk kademeli 15–30 dk kaydırma, 45 dk hazırlık bildirimi hesabı).
 - `com.aaalarm.sleep` — `SleepApiManager`, `SleepSegmentReceiver`, `PassiveSleepReceiver`, `PassiveSleepStateStore`, `WindDownWorker`, `WindDownScheduler`.
