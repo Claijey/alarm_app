@@ -47,7 +47,7 @@ class HomeViewModel @Inject constructor(
             Weekday.FRIDAY,
         ),
         dawnDuration = DawnDurationOption.FIFTEEN,
-        soundProfile = SoundProfile.WARM_DAWN,
+        soundProfile = SoundProfile.MORNING_PIANO,
         progressiveVibration = true,
     )
 

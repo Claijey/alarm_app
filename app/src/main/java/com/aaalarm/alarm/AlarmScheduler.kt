@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import com.aaalarm.MainActivity
 import com.aaalarm.model.AlarmSchedule
+import com.aaalarm.model.PreWakeNatureSound
 import com.aaalarm.model.SoundProfile
 import com.aaalarm.model.Weekday
 import com.aaalarm.model.normalizeMinutes
@@ -18,12 +19,14 @@ import javax.inject.Singleton
 data class ScheduledTimes(
     val alarmTriggerAtMillis: Long,
     val dawnTriggerAtMillis: Long?,
+    val preWakeTriggerAtMillis: Long?,
     val scheduledExact: Boolean,
 )
 
 /**
- * Schedules exact, Doze-Mode-exempt alarms, pre-alarm dawn simulations, snooze,
- * and 5-minute post-dismiss Wake-Up Checks using AlarmManager.setAlarmClock().
+ * Schedules exact, Doze-Mode-exempt alarms, pre-alarm dawn simulations,
+ * 15–20 min subconscious pre-wake nature audio, snooze, and 5-minute Wake-Up Checks
+ * using AlarmManager.setAlarmClock().
  */
 @Singleton
 class AlarmScheduler @Inject constructor(
@@ -79,16 +82,18 @@ class AlarmScheduler @Inject constructor(
             repeatDays = schedule.repeatDays,
         )
 
-        val dawnLeadMillis = schedule.dawnDuration.minutes * 60_000L
-        val dawnTriggerMillis: Long? = if (dawnLeadMillis > 0L) {
-            val idealDawnStart = alarmTriggerMillis - dawnLeadMillis
-            val remaining = alarmTriggerMillis - nowMillis
-            when {
-                idealDawnStart > nowMillis + 5_000L -> idealDawnStart
-                // Short-lead test support (e.g. alarm set 2 min from now with 15 min dawn):
-                remaining > 35_000L -> nowMillis + minOf(20_000L, remaining / 3L)
-                else -> null
-            }
+        val dawnTriggerMillis = computePreAlarmTriggerMillis(
+            alarmTriggerMillis = alarmTriggerMillis,
+            nowMillis = nowMillis,
+            leadMinutes = schedule.dawnDuration.minutes,
+        )
+
+        val preWakeTriggerMillis = if (schedule.preWakeNatureEnabled) {
+            computePreAlarmTriggerMillis(
+                alarmTriggerMillis = alarmTriggerMillis,
+                nowMillis = nowMillis,
+                leadMinutes = schedule.preWakeDuration.minutes,
+            )
         } else {
             null
         }
@@ -97,12 +102,19 @@ class AlarmScheduler @Inject constructor(
             return ScheduledTimes(
                 alarmTriggerAtMillis = alarmTriggerMillis,
                 dawnTriggerAtMillis = dawnTriggerMillis,
+                preWakeTriggerAtMillis = preWakeTriggerMillis,
                 scheduledExact = false,
             )
         }
 
         val showIntent = buildShowIntent()
 
+        // Determine if Pre-Wake Nature Sound starts simultaneously with Dawn Simulation
+        val syncNatureWithDawn = dawnTriggerMillis != null &&
+            preWakeTriggerMillis != null &&
+            kotlin.math.abs(dawnTriggerMillis - preWakeTriggerMillis) <= 5_000L
+
+        // 1. Schedule Dawn Simulation trigger (optionally launching Pre-Wake Nature simultaneously)
         if (dawnTriggerMillis != null) {
             val dawnPendingIntent = buildAlarmPendingIntent(
                 alarmId = schedule.id,
@@ -110,7 +122,10 @@ class AlarmScheduler @Inject constructor(
                 action = AlarmConstants.ACTION_START_DAWN,
                 wakeMinutes = schedule.wakeMinutes,
                 dawnStartMillis = dawnTriggerMillis,
+                preWakeStartMillis = preWakeTriggerMillis ?: dawnTriggerMillis,
                 alarmTriggerMillis = alarmTriggerMillis,
+                startNatureWithDawn = syncNatureWithDawn,
+                preWakeNatureSound = schedule.preWakeNatureSound,
                 soundProfile = schedule.soundProfile,
                 customSoundUri = schedule.customSoundUri,
                 progressiveVibration = schedule.progressiveVibration,
@@ -122,13 +137,40 @@ class AlarmScheduler @Inject constructor(
             )
         }
 
+        // 2. Schedule standalone Pre-Wake Nature trigger when Dawn is off or has a different lead time
+        if (preWakeTriggerMillis != null && !syncNatureWithDawn) {
+            val preWakePendingIntent = buildAlarmPendingIntent(
+                alarmId = schedule.id,
+                requestCode = preWakeRequestCode(schedule.id),
+                action = AlarmConstants.ACTION_START_PRE_WAKE_NATURE,
+                wakeMinutes = schedule.wakeMinutes,
+                dawnStartMillis = dawnTriggerMillis ?: preWakeTriggerMillis,
+                preWakeStartMillis = preWakeTriggerMillis,
+                alarmTriggerMillis = alarmTriggerMillis,
+                startNatureWithDawn = false,
+                preWakeNatureSound = schedule.preWakeNatureSound,
+                soundProfile = schedule.soundProfile,
+                customSoundUri = schedule.customSoundUri,
+                progressiveVibration = schedule.progressiveVibration,
+                isSnooze = false,
+            )
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(preWakeTriggerMillis, showIntent),
+                preWakePendingIntent,
+            )
+        }
+
+        // 3. Schedule Main Acoustic Melodic Alarm trigger
         val alarmPendingIntent = buildAlarmPendingIntent(
             alarmId = schedule.id,
             requestCode = mainRequestCode(schedule.id),
             action = AlarmConstants.ACTION_TRIGGER_ALARM,
             wakeMinutes = schedule.wakeMinutes,
             dawnStartMillis = dawnTriggerMillis ?: alarmTriggerMillis,
+            preWakeStartMillis = preWakeTriggerMillis ?: alarmTriggerMillis,
             alarmTriggerMillis = alarmTriggerMillis,
+            startNatureWithDawn = false,
+            preWakeNatureSound = schedule.preWakeNatureSound,
             soundProfile = schedule.soundProfile,
             customSoundUri = schedule.customSoundUri,
             progressiveVibration = schedule.progressiveVibration,
@@ -142,6 +184,7 @@ class AlarmScheduler @Inject constructor(
         return ScheduledTimes(
             alarmTriggerAtMillis = alarmTriggerMillis,
             dawnTriggerAtMillis = dawnTriggerMillis,
+            preWakeTriggerAtMillis = preWakeTriggerMillis,
             scheduledExact = true,
         )
     }
@@ -162,7 +205,10 @@ class AlarmScheduler @Inject constructor(
             action = AlarmConstants.ACTION_TRIGGER_ALARM,
             wakeMinutes = wakeMinutes,
             dawnStartMillis = triggerMillis,
+            preWakeStartMillis = triggerMillis,
             alarmTriggerMillis = triggerMillis,
+            startNatureWithDawn = false,
+            preWakeNatureSound = PreWakeNatureSound.FOREST_BIRDS,
             soundProfile = soundProfile,
             customSoundUri = customSoundUri,
             progressiveVibration = progressiveVibration,
@@ -174,10 +220,6 @@ class AlarmScheduler @Inject constructor(
         )
     }
 
-    /**
-     * Schedules the 5-minute post-dismiss Wake-Up Check.
-     * If the user does not confirm "Ayaktayım" within 30 seconds, the alarm restarts.
-     */
     fun scheduleWakeUpCheck(
         schedule: AlarmSchedule,
         delayMillis: Long = AlarmConstants.WAKE_UP_CHECK_DELAY_MS,
@@ -190,7 +232,10 @@ class AlarmScheduler @Inject constructor(
             action = AlarmConstants.ACTION_WAKE_UP_CHECK,
             wakeMinutes = schedule.wakeMinutes,
             dawnStartMillis = triggerMillis,
+            preWakeStartMillis = triggerMillis,
             alarmTriggerMillis = triggerMillis,
+            startNatureWithDawn = false,
+            preWakeNatureSound = schedule.preWakeNatureSound,
             soundProfile = schedule.soundProfile,
             customSoundUri = schedule.customSoundUri,
             progressiveVibration = schedule.progressiveVibration,
@@ -209,7 +254,25 @@ class AlarmScheduler @Inject constructor(
     fun cancel(alarmId: Long) {
         cancelRequestCode(mainRequestCode(alarmId), AlarmConstants.ACTION_TRIGGER_ALARM)
         cancelRequestCode(dawnRequestCode(alarmId), AlarmConstants.ACTION_START_DAWN)
+        cancelRequestCode(preWakeRequestCode(alarmId), AlarmConstants.ACTION_START_PRE_WAKE_NATURE)
         cancelRequestCode(snoozeRequestCode(alarmId), AlarmConstants.ACTION_TRIGGER_ALARM)
+    }
+
+    private fun computePreAlarmTriggerMillis(
+        alarmTriggerMillis: Long,
+        nowMillis: Long,
+        leadMinutes: Int,
+    ): Long? {
+        if (leadMinutes <= 0) return null
+        val leadMillis = leadMinutes * 60_000L
+        val idealStart = alarmTriggerMillis - leadMillis
+        val remaining = alarmTriggerMillis - nowMillis
+        return when {
+            idealStart > nowMillis + 5_000L -> idealStart
+            // Short-lead test support (e.g. alarm 2 min from now): allow ~20s to lock screen
+            remaining > 35_000L -> nowMillis + minOf(20_000L, remaining / 3L)
+            else -> null
+        }
     }
 
     private fun cancelRequestCode(requestCode: Int, action: String) {
@@ -246,7 +309,10 @@ class AlarmScheduler @Inject constructor(
         action: String,
         wakeMinutes: Int,
         dawnStartMillis: Long,
+        preWakeStartMillis: Long,
         alarmTriggerMillis: Long,
+        startNatureWithDawn: Boolean,
+        preWakeNatureSound: PreWakeNatureSound,
         soundProfile: SoundProfile,
         customSoundUri: String?,
         progressiveVibration: Boolean,
@@ -257,7 +323,10 @@ class AlarmScheduler @Inject constructor(
             putExtra(AlarmConstants.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmConstants.EXTRA_WAKE_MINUTES, wakeMinutes)
             putExtra(AlarmConstants.EXTRA_DAWN_START_MILLIS, dawnStartMillis)
+            putExtra(AlarmConstants.EXTRA_PRE_WAKE_START_MILLIS, preWakeStartMillis)
             putExtra(AlarmConstants.EXTRA_ALARM_TRIGGER_MILLIS, alarmTriggerMillis)
+            putExtra(AlarmConstants.EXTRA_START_NATURE_WITH_DAWN, startNatureWithDawn)
+            putExtra(AlarmConstants.EXTRA_PRE_WAKE_NATURE_SOUND, preWakeNatureSound.name)
             putExtra(AlarmConstants.EXTRA_SOUND_PROFILE, soundProfile.name)
             putExtra(AlarmConstants.EXTRA_CUSTOM_SOUND_URI, customSoundUri)
             putExtra(AlarmConstants.EXTRA_PROGRESSIVE_VIBRATION, progressiveVibration)
@@ -275,4 +344,5 @@ class AlarmScheduler @Inject constructor(
     private fun dawnRequestCode(alarmId: Long): Int = (alarmId * 10L + 2L).toInt()
     private fun snoozeRequestCode(alarmId: Long): Int = (alarmId * 10L + 3L).toInt()
     private fun wakeUpCheckRequestCode(alarmId: Long): Int = (alarmId * 10L + 4L).toInt()
+    private fun preWakeRequestCode(alarmId: Long): Int = (alarmId * 10L + 5L).toInt()
 }

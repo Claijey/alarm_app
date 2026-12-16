@@ -3,11 +3,12 @@ package com.aaalarm.alarm
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.net.Uri
+import androidx.annotation.RawRes
+import com.aaalarm.R
+import com.aaalarm.model.PreWakeNatureSound
 import com.aaalarm.model.SoundProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,18 +16,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.exp
 import kotlin.math.pow
-import kotlin.math.sin
 
 /**
- * Progressive melodic alarm audio engine.
- * - Synthesizes 3 warm, acoustic-inspired melodic loops (44.1kHz PCM) or plays a picked local audio URI.
- * - Routes strictly to AudioAttributes.USAGE_ALARM.
- * - Smoothly ramps output gain from 0% to 100% over 75 seconds (60-90s specification).
- * - Supports 20-second temporary audio ducking while the user scans their QR/Barcode;
- *   automatically ramps volume back up if the code is not scanned in time.
+ * Pure MediaPlayer-based acoustic alarm & subconscious pre-wake nature audio engine.
+ *
+ * - Zero synthetic/code-generated waveforms (no AudioTrack/PCM/ToneGenerator).
+ * - Uses genuine royalty-free recordings bundled in res/raw/ or a user-picked local audio URI.
+ * - Pre-Wake Nature Layer: loops birdsong or gentle stream via MediaPlayer, ramping imperceptibly
+ *   from 0.02f -> 0.28f over 15–20 minutes (synchronized with Dawn Simulation).
+ * - Crossfade Transition: when main alarm time arrives, smoothly fades out the pre-wake nature
+ *   track over 4.5s while the selected acoustic melodic alarm climbs from 0% -> 100% over 75s.
  */
 class ProgressiveAlarmPlayer(
     private val context: Context,
@@ -38,14 +38,91 @@ class ProgressiveAlarmPlayer(
         .build()
 
     private var focusRequest: AudioFocusRequest? = null
-    private var audioTrack: AudioTrack? = null
-    private var mediaPlayer: MediaPlayer? = null
-    private var rampJob: Job? = null
 
+    // Channel 1: 15–20 minute subconscious pre-wake nature loop
+    private var preWakePlayer: MediaPlayer? = null
+    private var preWakeRampJob: Job? = null
+    private var preWakeFadeOutJob: Job? = null
+    @Volatile
+    private var currentPreWakeVolume: Float = AlarmConstants.PRE_WAKE_START_VOLUME
+
+    // Channel 2: 60–90 second progressive melodic main alarm loop
+    private var mainPlayer: MediaPlayer? = null
+    private var mainRampJob: Job? = null
     @Volatile
     private var duckUntilMillis: Long = 0L
 
-    fun start(
+    /**
+     * Starts the 15–20 minute subconscious pre-wake nature sound loop.
+     * Climbs very gradually from 0.02f (inaudible) to 0.28f (gentle background ambience).
+     */
+    fun startPreWakeNature(
+        scope: CoroutineScope,
+        natureSound: PreWakeNatureSound,
+        rampDurationMs: Long,
+    ) {
+        stopPreWakeNatureImmediate()
+        requestAlarmAudioFocus()
+
+        val player = createRawMediaPlayer(
+            rawResId = natureSound.rawResId,
+            initialVolume = AlarmConstants.PRE_WAKE_START_VOLUME,
+        ) ?: return
+
+        preWakePlayer = player
+        currentPreWakeVolume = AlarmConstants.PRE_WAKE_START_VOLUME
+        val safeDurationMs = rampDurationMs.coerceAtLeast(10_000L)
+
+        preWakeRampJob = scope.launch(Dispatchers.Default) {
+            val startTime = System.currentTimeMillis()
+            val minVol = AlarmConstants.PRE_WAKE_START_VOLUME
+            val maxVol = AlarmConstants.PRE_WAKE_TARGET_VOLUME
+            while (isActive) {
+                val elapsed = System.currentTimeMillis() - startTime
+                val progress = (elapsed.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
+                val vol = (minVol + (maxVol - minVol) * progress.pow(1.4f)).coerceIn(minVol, maxVol)
+                currentPreWakeVolume = vol
+                runCatching { preWakePlayer?.setVolume(vol, vol) }
+                if (progress >= 1f) break
+                delay(500L)
+            }
+        }
+    }
+
+    /**
+     * Smoothly fades out the pre-wake nature track while the main melodic alarm enters.
+     */
+    fun fadeOutPreWakeNature(
+        scope: CoroutineScope,
+        fadeDurationMs: Long = AlarmConstants.PRE_WAKE_FADE_OUT_MS,
+    ) {
+        preWakeRampJob?.cancel()
+        preWakeRampJob = null
+
+        val playerToFade = preWakePlayer ?: return
+        preWakePlayer = null
+
+        val startVol = currentPreWakeVolume.coerceIn(0.01f, AlarmConstants.PRE_WAKE_TARGET_VOLUME)
+        preWakeFadeOutJob?.cancel()
+        preWakeFadeOutJob = scope.launch(Dispatchers.Default) {
+            val startTime = System.currentTimeMillis()
+            while (isActive) {
+                val elapsed = System.currentTimeMillis() - startTime
+                val fraction = (1f - (elapsed.toFloat() / fadeDurationMs.toFloat())).coerceIn(0f, 1f)
+                val vol = startVol * fraction
+                runCatching { playerToFade.setVolume(vol, vol) }
+                if (fraction <= 0f) break
+                delay(100L)
+            }
+            releasePlayerSafely(playerToFade)
+        }
+    }
+
+    /**
+     * Starts the main acoustic melodic alarm (or user-selected local audio URI)
+     * and smoothly crossfades out any active pre-wake nature audio.
+     */
+    fun startMainAlarm(
         scope: CoroutineScope,
         profile: SoundProfile,
         customSoundUri: String?,
@@ -53,26 +130,24 @@ class ProgressiveAlarmPlayer(
         initialGainFraction: Float = 0.01f,
         onProgress: (Float) -> Unit,
     ) {
-        stop()
+        // Crossfade out any running pre-wake nature sound instead of cutting abruptly
+        fadeOutPreWakeNature(scope)
+        stopMainAlarmOnly()
+
         duckUntilMillis = 0L
         requestAlarmAudioFocus()
 
-        val startedCustom = if (profile == SoundProfile.CUSTOM_LOCAL && !customSoundUri.isNullOrBlank()) {
-            startCustomMediaPlayer(Uri.parse(customSoundUri), initialGainFraction)
+        val player = if (profile == SoundProfile.CUSTOM_LOCAL && !customSoundUri.isNullOrBlank()) {
+            createUriMediaPlayer(Uri.parse(customSoundUri), initialGainFraction)
+                ?: createRawMediaPlayer(R.raw.alarm_morning_piano, initialGainFraction)
         } else {
-            false
-        }
+            val resId = profile.rawResId ?: R.raw.alarm_morning_piano
+            createRawMediaPlayer(resId, initialGainFraction)
+        } ?: return
 
-        if (!startedCustom) {
-            val fallbackProfile = if (profile == SoundProfile.CUSTOM_LOCAL) {
-                SoundProfile.WARM_DAWN
-            } else {
-                profile
-            }
-            startSynthesizedLoop(fallbackProfile, initialGainFraction)
-        }
+        mainPlayer = player
 
-        rampJob = scope.launch(Dispatchers.Default) {
+        mainRampJob = scope.launch(Dispatchers.Default) {
             val startTime = System.currentTimeMillis()
             var lastAppliedGain = initialGainFraction
             while (isActive) {
@@ -83,18 +158,15 @@ class ProgressiveAlarmPlayer(
 
                 val isDucked = now < duckUntilMillis
                 val desiredGain = if (isDucked) {
-                    0.05f // Whisper-quiet while scanning barcode
+                    0.05f // Whisper-quiet during 20s barcode scan window
+                } else if (lastAppliedGain < targetRampGain - 0.08f) {
+                    (lastAppliedGain + 0.08f).coerceAtMost(targetRampGain)
                 } else {
-                    // Smooth recovery if returning from ducking
-                    if (lastAppliedGain < targetRampGain - 0.08f) {
-                        (lastAppliedGain + 0.08f).coerceAtMost(targetRampGain)
-                    } else {
-                        targetRampGain
-                    }
+                    targetRampGain
                 }
 
                 lastAppliedGain = desiredGain
-                applyGain(desiredGain)
+                runCatching { mainPlayer?.setVolume(desiredGain, desiredGain) }
                 onProgress(if (isDucked) 0.05f else linear)
                 delay(150L)
             }
@@ -102,186 +174,84 @@ class ProgressiveAlarmPlayer(
     }
 
     /**
-     * Temporarily ducks alarm volume for [durationMs] (20s during barcode scanning).
-     * Volume automatically ramps back up once the window expires.
+     * Temporarily ducks main alarm volume for [durationMs] (20s during barcode scanning).
      */
     fun duckTemporarily(durationMs: Long = AlarmConstants.SCAN_DUCK_DURATION_MS): Long {
         val until = System.currentTimeMillis() + durationMs
         duckUntilMillis = until
-        applyGain(0.05f)
+        runCatching { mainPlayer?.setVolume(0.05f, 0.05f) }
         return until
     }
 
-    fun stop() {
-        rampJob?.cancel()
-        rampJob = null
-        duckUntilMillis = 0L
-
-        runCatching {
-            audioTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.stop()
-                }
-                track.release()
-            }
-        }
-        audioTrack = null
-
-        runCatching {
-            mediaPlayer?.let { player ->
-                if (player.isPlaying) {
-                    player.stop()
-                }
-                player.release()
-            }
-        }
-        mediaPlayer = null
-
+    fun stopAll() {
+        stopPreWakeNatureImmediate()
+        stopMainAlarmOnly()
         abandonAlarmAudioFocus()
     }
 
-    private fun applyGain(gain: Float) {
-        runCatching { audioTrack?.setVolume(gain) }
-        runCatching { mediaPlayer?.setVolume(gain, gain) }
+    private fun stopPreWakeNatureImmediate() {
+        preWakeRampJob?.cancel()
+        preWakeRampJob = null
+        preWakeFadeOutJob?.cancel()
+        preWakeFadeOutJob = null
+        releasePlayerSafely(preWakePlayer)
+        preWakePlayer = null
     }
 
-    private fun startCustomMediaPlayer(uri: Uri, initialGain: Float): Boolean {
+    private fun stopMainAlarmOnly() {
+        mainRampJob?.cancel()
+        mainRampJob = null
+        duckUntilMillis = 0L
+        releasePlayerSafely(mainPlayer)
+        mainPlayer = null
+    }
+
+    private fun createRawMediaPlayer(@RawRes rawResId: Int, initialVolume: Float): MediaPlayer? {
         return runCatching {
-            val player = MediaPlayer().apply {
+            val afd = context.resources.openRawResourceFd(rawResId)
+            val player = MediaPlayer()
+            try {
+                player.setAudioAttributes(alarmAttributes)
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                player.isLooping = true
+                player.prepare()
+                player.setVolume(initialVolume, initialVolume)
+                player.start()
+                player
+            } catch (t: Throwable) {
+                releasePlayerSafely(player)
+                throw t
+            } finally {
+                runCatching { afd.close() }
+            }
+        }.getOrNull()
+    }
+
+    private fun createUriMediaPlayer(uri: Uri, initialVolume: Float): MediaPlayer? {
+        return runCatching {
+            MediaPlayer().apply {
                 setAudioAttributes(alarmAttributes)
                 setDataSource(context, uri)
                 isLooping = true
                 prepare()
-                setVolume(initialGain, initialGain)
+                setVolume(initialVolume, initialVolume)
                 start()
             }
-            mediaPlayer = player
-            true
-        }.getOrDefault(false)
+        }.getOrNull()
     }
 
-    private fun startSynthesizedLoop(profile: SoundProfile, initialGain: Float) {
-        val sampleRate = 44_100
-        val pcmSamples = synthesizeMelodicLoop(profile, sampleRate)
-        val bufferBytes = pcmSamples.size * 2
-
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(alarmAttributes)
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build(),
-            )
-            .setBufferSizeInBytes(bufferBytes)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-
-        track.write(pcmSamples, 0, pcmSamples.size)
-        track.setLoopPoints(0, pcmSamples.size, -1)
-        track.setVolume(initialGain)
-        track.play()
-        audioTrack = track
-    }
-
-    private fun synthesizeMelodicLoop(profile: SoundProfile, sampleRate: Int): ShortArray {
-        val durationSec = 6.0
-        val totalSamples = (sampleRate * durationSec).toInt()
-        val mix = DoubleArray(totalSamples)
-
-        when (profile) {
-            SoundProfile.WARM_DAWN -> {
-                val notes = listOf(
-                    0.00 to 293.66, // D4
-                    0.75 to 369.99, // F#4
-                    1.50 to 440.00, // A4
-                    2.25 to 554.37, // C#5
-                    3.00 to 659.25, // E5
-                    4.00 to 440.00, // A4
-                    4.90 to 369.99, // F#4
-                )
-                for ((startSec, freq) in notes) {
-                    addWarmBellNote(mix, sampleRate, startSec, 1.65, freq, 0.34)
-                }
-            }
-
-            SoundProfile.FOREST_CHORD -> {
-                val chordFreqs = listOf(261.63, 329.63, 392.00, 587.33)
-                for (i in 0 until totalSamples) {
-                    val t = i.toDouble() / sampleRate
-                    val breath = 0.55 + 0.45 * sin(2.0 * PI * (t / 3.0) - PI / 2.0)
-                    var sample = 0.0
-                    for ((idx, freq) in chordFreqs.withIndex()) {
-                        val phase = 2.0 * PI * freq * t
-                        sample += (sin(phase) * 0.75 + sin(phase * 2.0) * 0.12) * (1.0 / (idx + 1.8))
-                    }
-                    mix[i] += sample * breath * 0.32
-                }
-                val droplets = listOf(0.5 to 523.25, 2.0 to 659.25, 3.5 to 587.33, 5.0 to 392.00)
-                for ((startSec, freq) in droplets) {
-                    addWarmBellNote(mix, sampleRate, startSec, 1.2, freq, 0.22)
-                }
-            }
-
-            SoundProfile.ANALOG_PULSE, SoundProfile.CUSTOM_LOCAL -> {
-                val pulses = listOf(
-                    0.00 to 440.00,
-                    0.35 to 659.25,
-                    1.50 to 440.00,
-                    1.85 to 587.33,
-                    3.00 to 440.00,
-                    3.35 to 659.25,
-                    4.50 to 523.25,
-                    4.85 to 659.25,
-                )
-                for ((startSec, freq) in pulses) {
-                    addWarmBellNote(mix, sampleRate, startSec, 0.85, freq, 0.36)
-                }
+    private fun releasePlayerSafely(player: MediaPlayer?) {
+        if (player == null) return
+        runCatching {
+            if (player.isPlaying) {
+                player.stop()
             }
         }
-
-        val fadeSamples = (sampleRate * 0.025).toInt()
-        for (i in 0 until fadeSamples) {
-            val factor = i.toDouble() / fadeSamples
-            mix[i] *= factor
-            mix[totalSamples - 1 - i] *= factor
-        }
-
-        return ShortArray(totalSamples) { i ->
-            val clamped = mix[i].coerceIn(-0.95, 0.95)
-            (clamped * Short.MAX_VALUE).toInt().toShort()
-        }
-    }
-
-    private fun addWarmBellNote(
-        buffer: DoubleArray,
-        sampleRate: Int,
-        startSec: Double,
-        noteDurationSec: Double,
-        fundamentalHz: Double,
-        amplitude: Double,
-    ) {
-        val startSample = (startSec * sampleRate).toInt()
-        val lengthSamples = (noteDurationSec * sampleRate).toInt()
-        val attackSec = 0.035
-
-        for (i in 0 until lengthSamples) {
-            val idx = (startSample + i) % buffer.size
-            val t = i.toDouble() / sampleRate
-            val attack = if (t < attackSec) (t / attackSec) else 1.0
-            val decay = exp(-2.4 * t)
-            val env = attack * decay
-
-            val fundamental = sin(2.0 * PI * fundamentalHz * t)
-            val secondHarmonic = sin(2.0 * PI * fundamentalHz * 2.0 * t) * 0.20 * exp(-4.5 * t)
-            val thirdHarmonic = sin(2.0 * PI * fundamentalHz * 3.0 * t) * 0.06 * exp(-7.0 * t)
-
-            buffer[idx] += (fundamental + secondHarmonic + thirdHarmonic) * env * amplitude
-        }
+        runCatching { player.release() }
     }
 
     private fun requestAlarmAudioFocus() {
+        if (focusRequest != null) return
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(alarmAttributes)
             .setWillPauseWhenDucked(false)

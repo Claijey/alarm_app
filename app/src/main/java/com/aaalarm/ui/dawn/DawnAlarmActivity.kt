@@ -277,7 +277,7 @@ private fun DawnAlarmScreen(
     // Dawn progress [0.0 -> 1.0]
     val dawnSpanMillis = (alarmTriggerMillis - dawnStartMillis).coerceAtLeast(1_000L)
     val dawnProgress = when (phase) {
-        ActiveAlarmPhase.DAWN -> {
+        ActiveAlarmPhase.DAWN, ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> {
             ((nowMillis - dawnStartMillis).toFloat() / dawnSpanMillis.toFloat()).coerceIn(0f, 1f)
         }
 
@@ -458,6 +458,7 @@ private fun DawnAlarmScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 val statusLabel = when (phase) {
                     ActiveAlarmPhase.DAWN -> "ŞAFAK SİMÜLASYONU  ·  %${(dawnProgress * 100).roundToInt()}"
+                    ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> "ÖN-UYANDIRMA DOĞA SESİ"
                     ActiveAlarmPhase.RINGING -> "UYANMA ZAMANI  ·  SES %${(volumeProgress * 100).roundToInt()}"
                     ActiveAlarmPhase.WAKE_UP_CHECK -> "UYANIKLIK KONTROLÜ"
                 }
@@ -518,9 +519,14 @@ private fun DawnAlarmScreen(
 
                     else -> {
                         val subtitle = when {
-                            phase == ActiveAlarmPhase.DAWN -> "Alarm ${formatClockTime(wakeMinutes)} · Işık artıyor"
+                            phase == ActiveAlarmPhase.DAWN -> if (session?.preWakeNatureActive == true) {
+                                "Alarm ${formatClockTime(wakeMinutes)} · Işık ve ${session.preWakeNatureSound.label}"
+                            } else {
+                                "Alarm ${formatClockTime(wakeMinutes)} · Işık artıyor"
+                            }
+                            phase == ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> session?.preWakeNatureSound?.label ?: "Doğa Sesi"
                             session?.hasActiveBarcodeMission == true -> "Kapatmak için kayıtlı ${session.registeredBarcodeFormat ?: "QR/Barkod"} okutun"
-                            else -> session?.soundProfile?.label ?: "Sıcak Şafak"
+                            else -> session?.soundProfile?.label ?: "Sabah Piyanosu"
                         }
                         Text(
                             text = subtitle,

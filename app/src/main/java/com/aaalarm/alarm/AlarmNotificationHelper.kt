@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.aaalarm.MainActivity
 import com.aaalarm.R
 import com.aaalarm.model.formatClockTime
 import com.aaalarm.ui.dawn.DawnAlarmActivity
@@ -21,7 +22,7 @@ object AlarmNotificationHelper {
             "Aktif Alarm ve Şafak",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Kilit ekranında tam ekran şafak simülasyonu, görev ve uyanıklık kontrolü bildirimleri"
+            description = "Kilit ekranında tam ekran şafak simülasyonu, ön-uyandırma ve görev bildirimleri"
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
             setSound(null, null)
@@ -34,10 +35,10 @@ object AlarmNotificationHelper {
         context: Context,
         session: ActiveAlarmSession,
     ): Intent {
-        val targetClass = if (session.phase == ActiveAlarmPhase.WAKE_UP_CHECK) {
-            WakeUpCheckActivity::class.java
-        } else {
-            DawnAlarmActivity::class.java
+        val targetClass = when (session.phase) {
+            ActiveAlarmPhase.WAKE_UP_CHECK -> WakeUpCheckActivity::class.java
+            ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> MainActivity::class.java
+            ActiveAlarmPhase.DAWN, ActiveAlarmPhase.RINGING -> DawnAlarmActivity::class.java
         }
         return Intent(context, targetClass).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -67,12 +68,18 @@ object AlarmNotificationHelper {
 
         val title = when (session.phase) {
             ActiveAlarmPhase.DAWN -> "Şafak Simülasyonu · ${formatClockTime(session.wakeMinutes)}"
+            ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> "Ön-Uyandırma · ${formatClockTime(session.wakeMinutes)}"
             ActiveAlarmPhase.RINGING -> "Uyanma Zamanı · ${formatClockTime(session.wakeMinutes)}"
             ActiveAlarmPhase.WAKE_UP_CHECK -> "Uyanıklık Kontrolü"
         }
 
         val subtitle = when (session.phase) {
-            ActiveAlarmPhase.DAWN -> "Ekran yavaşça aydınlanıyor"
+            ActiveAlarmPhase.DAWN -> if (session.preWakeNatureActive) {
+                "Işık ve ${session.preWakeNatureSound.label} yavaşça yükseliyor"
+            } else {
+                "Ekran yavaşça aydınlanıyor"
+            }
+            ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> "${session.preWakeNatureSound.label} hafifçe yükseliyor"
             ActiveAlarmPhase.RINGING -> if (session.requiresMissionToDismiss) {
                 "Kapatmak için ${session.missionType.label} görevini tamamlayın"
             } else {
@@ -92,7 +99,11 @@ object AlarmNotificationHelper {
             .setAutoCancel(false)
             .setSilent(true)
             .setContentIntent(fullScreenPendingIntent)
-            .setFullScreenIntent(fullScreenPendingIntent, true)
+
+        // Only wake the lock screen with full-screen intent when Dawn, Ringing, or WakeUpCheck is active
+        if (session.phase != ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY) {
+            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        }
 
         when (session.phase) {
             ActiveAlarmPhase.WAKE_UP_CHECK -> {
@@ -108,7 +119,7 @@ object AlarmNotificationHelper {
                 builder.addAction(0, "Ayaktayım", confirmPending)
             }
 
-            ActiveAlarmPhase.DAWN -> {
+            ActiveAlarmPhase.DAWN, ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY -> {
                 val dismissPending = PendingIntent.getService(
                     context,
                     9002,
@@ -119,7 +130,11 @@ object AlarmNotificationHelper {
                     },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                builder.addAction(0, "Şafağı Kapat", dismissPending)
+                builder.addAction(
+                    0,
+                    if (session.phase == ActiveAlarmPhase.DAWN) "Şafağı Kapat" else "Ön-Uyandırmayı Kapat",
+                    dismissPending,
+                )
             }
 
             ActiveAlarmPhase.RINGING -> {
@@ -137,7 +152,6 @@ object AlarmNotificationHelper {
                     )
                     builder.addAction(0, "Ertele (5 dk)", snoozePending)
                 }
-                // Only expose one-tap notification dismiss when no Anti-Snooze mission is enforced
                 if (!session.requiresMissionToDismiss) {
                     val dismissPending = PendingIntent.getService(
                         context,

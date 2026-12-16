@@ -1,6 +1,8 @@
 package com.aaalarm.model
 
+import androidx.annotation.RawRes
 import androidx.compose.runtime.Immutable
+import com.aaalarm.R
 import java.time.DayOfWeek
 
 const val MINUTES_PER_DAY = 24 * 60
@@ -37,15 +39,73 @@ enum class DawnDurationOption(val minutes: Int, val label: String) {
     }
 }
 
-enum class SoundProfile(val label: String, val subtitle: String) {
-    WARM_DAWN("Sıcak Şafak", "D majör 9'lu yumuşak armoni"),
-    FOREST_CHORD("Sabah Armonisi", "Sıcak pentatonik akor ve hafif ritim"),
-    ANALOG_PULSE("Analog Ritim", "Braun tarzı melodik ikili darbe"),
-    CUSTOM_LOCAL("Cihazdan Ses", "Yerel ses dosyası seç");
+enum class PreWakeDurationOption(val minutes: Int, val label: String) {
+    FIFTEEN(15, "15 dk"),
+    TWENTY(20, "20 dk");
+
+    companion object {
+        fun fromMinutes(minutes: Int): PreWakeDurationOption =
+            entries.firstOrNull { it.minutes == minutes } ?: FIFTEEN
+    }
+}
+
+/**
+ * Real acoustic nature recordings stored in res/raw/ for the 15-20 min subconscious pre-wake layer.
+ */
+enum class PreWakeNatureSound(
+    val label: String,
+    val subtitle: String,
+    @RawRes val rawResId: Int,
+) {
+    FOREST_BIRDS(
+        label = "Orman Kuşları",
+        subtitle = "Sabah ormanında yumuşak kuş cıvıltıları",
+        rawResId = R.raw.prewake_forest_birds,
+    ),
+    GENTLE_STREAM(
+        label = "Hafif Dere",
+        subtitle = "Sakin akan dere ve doğa ambiyansı",
+        rawResId = R.raw.prewake_gentle_stream,
+    );
+
+    companion object {
+        fun fromName(name: String): PreWakeNatureSound =
+            entries.firstOrNull { it.name == name } ?: FOREST_BIRDS
+    }
+}
+
+/**
+ * Real royalty-free acoustic main alarm recordings stored in res/raw/, plus local file picker.
+ */
+enum class SoundProfile(
+    val label: String,
+    val subtitle: String,
+    @RawRes val rawResId: Int?,
+) {
+    MORNING_PIANO(
+        label = "Sabah Piyanosu",
+        subtitle = "Yumuşak akustik piyano melodisi",
+        rawResId = R.raw.alarm_morning_piano,
+    ),
+    WARM_KALIMBA(
+        label = "Sıcak Kalimba",
+        subtitle = "Doğal ahşap akustik kalimba tınısı",
+        rawResId = R.raw.alarm_warm_kalimba,
+    ),
+    DAWN_HARP(
+        label = "Şafak Arpı",
+        subtitle = "Sakin akustik arp ezgisi",
+        rawResId = R.raw.alarm_dawn_harp,
+    ),
+    CUSTOM_LOCAL(
+        label = "Cihazdan Ses",
+        subtitle = "Yerel ses dosyası seç",
+        rawResId = null,
+    );
 
     companion object {
         fun fromName(name: String): SoundProfile =
-            entries.firstOrNull { it.name == name } ?: WARM_DAWN
+            entries.firstOrNull { it.name == name } ?: MORNING_PIANO
     }
 }
 
@@ -69,7 +129,10 @@ data class AlarmSchedule(
     val isEnabled: Boolean,
     val repeatDays: Set<Weekday>,
     val dawnDuration: DawnDurationOption,
-    val soundProfile: SoundProfile,
+    val preWakeNatureEnabled: Boolean = true,
+    val preWakeDuration: PreWakeDurationOption = PreWakeDurationOption.FIFTEEN,
+    val preWakeNatureSound: PreWakeNatureSound = PreWakeNatureSound.FOREST_BIRDS,
+    val soundProfile: SoundProfile = SoundProfile.MORNING_PIANO,
     val customSoundUri: String? = null,
     val customSoundTitle: String? = null,
     val progressiveVibration: Boolean = true,

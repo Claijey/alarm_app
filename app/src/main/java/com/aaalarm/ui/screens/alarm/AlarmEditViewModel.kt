@@ -7,6 +7,8 @@ import com.aaalarm.model.AlarmSchedule
 import com.aaalarm.model.DEFAULT_STEP_MISSION_TARGET
 import com.aaalarm.model.DawnDurationOption
 import com.aaalarm.model.MissionType
+import com.aaalarm.model.PreWakeDurationOption
+import com.aaalarm.model.PreWakeNatureSound
 import com.aaalarm.model.SoundProfile
 import com.aaalarm.model.Weekday
 import com.aaalarm.model.normalizeMinutes
@@ -37,7 +39,10 @@ class AlarmEditViewModel @Inject constructor(
                     Weekday.FRIDAY,
                 ),
                 dawnDuration = DawnDurationOption.FIFTEEN,
-                soundProfile = SoundProfile.WARM_DAWN,
+                preWakeNatureEnabled = true,
+                preWakeDuration = PreWakeDurationOption.FIFTEEN,
+                preWakeNatureSound = PreWakeNatureSound.FOREST_BIRDS,
+                soundProfile = SoundProfile.MORNING_PIANO,
                 progressiveVibration = true,
                 missionType = MissionType.STEP_COUNT,
                 targetStepCount = DEFAULT_STEP_MISSION_TARGET,
@@ -193,6 +198,39 @@ class AlarmEditViewModel @Inject constructor(
         _uiState.update { state ->
             state.copy(
                 draft = state.draft.copy(dawnDuration = option),
+                hasUnsavedChanges = true,
+                showSavedBanner = false,
+            )
+        }
+    }
+
+    fun onTogglePreWakeNature(enabled: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                draft = state.draft.copy(preWakeNatureEnabled = enabled),
+                hasUnsavedChanges = true,
+                showSavedBanner = false,
+            )
+        }
+    }
+
+    fun onSelectPreWakeDuration(option: PreWakeDurationOption) {
+        _uiState.update { state ->
+            state.copy(
+                draft = state.draft.copy(preWakeDuration = option),
+                hasUnsavedChanges = true,
+                showSavedBanner = false,
+            )
+        }
+    }
+
+    fun onSelectPreWakeNatureSound(sound: PreWakeNatureSound) {
+        _uiState.update { state ->
+            state.copy(
+                draft = state.draft.copy(
+                    preWakeNatureEnabled = true,
+                    preWakeNatureSound = sound,
+                ),
                 hasUnsavedChanges = true,
                 showSavedBanner = false,
             )

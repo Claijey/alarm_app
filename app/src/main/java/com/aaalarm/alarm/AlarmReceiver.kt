@@ -6,8 +6,8 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 
 /**
- * Receives AlarmManager.setAlarmClock() broadcasts for Dawn Simulation, Main Alarm,
- * and 5-minute Wake-Up Check, immediately elevating to AlarmForegroundService under WakeLock.
+ * Receives AlarmManager.setAlarmClock() broadcasts for Dawn Simulation, Pre-Wake Nature Sound,
+ * Main Alarm, and 5-minute Wake-Up Check, immediately elevating to AlarmForegroundService under WakeLock.
  */
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -15,6 +15,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val supported = setOf(
             AlarmConstants.ACTION_START_DAWN,
+            AlarmConstants.ACTION_START_PRE_WAKE_NATURE,
             AlarmConstants.ACTION_TRIGGER_ALARM,
             AlarmConstants.ACTION_WAKE_UP_CHECK,
         )

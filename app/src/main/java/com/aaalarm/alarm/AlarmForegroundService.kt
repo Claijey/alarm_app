@@ -9,6 +9,7 @@ import androidx.core.app.ServiceCompat
 import com.aaalarm.data.AlarmRepository
 import com.aaalarm.model.AlarmSchedule
 import com.aaalarm.model.PRIMARY_ALARM_ID
+import com.aaalarm.model.PreWakeNatureSound
 import com.aaalarm.model.SoundProfile
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -22,8 +23,9 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
- * Foreground service owning Dawn Simulation, Anti-Snooze Ringing Alarm (with 20s scan audio ducking),
- * and the 5-minute Wake-Up Check (with automatic 30-second alarm re-trigger watchdog).
+ * Foreground service owning Dawn Simulation, 15–20 min Pre-Wake Nature Sound (0.02f -> 0.28f),
+ * smooth crossfade into the 75-second real acoustic melodic alarm, Anti-Snooze missions,
+ * and the 5-minute Wake-Up Check watchdog.
  */
 @AndroidEntryPoint
 class AlarmForegroundService : Service() {
@@ -54,6 +56,7 @@ class AlarmForegroundService : Service() {
 
         when (action) {
             AlarmConstants.ACTION_START_DAWN -> handleStartDawn(intent)
+            AlarmConstants.ACTION_START_PRE_WAKE_NATURE -> handleStartPreWakeNature(intent)
             AlarmConstants.ACTION_TRIGGER_ALARM -> handleTriggerAlarm(intent)
             AlarmConstants.ACTION_DUCK_AUDIO -> handleDuckAudio()
             AlarmConstants.ACTION_SNOOZE -> handleSnooze(intent)
@@ -73,8 +76,12 @@ class AlarmForegroundService : Service() {
         val now = System.currentTimeMillis()
         val dawnStart = intent.getLongExtra(AlarmConstants.EXTRA_DAWN_START_MILLIS, now)
         val alarmTrigger = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_TRIGGER_MILLIS, now + 15 * 60_000L)
+        val startNatureWithDawn = intent.getBooleanExtra(AlarmConstants.EXTRA_START_NATURE_WITH_DAWN, false)
+        val natureSound = PreWakeNatureSound.fromName(
+            intent.getStringExtra(AlarmConstants.EXTRA_PRE_WAKE_NATURE_SOUND) ?: PreWakeNatureSound.FOREST_BIRDS.name,
+        )
         val profile = SoundProfile.fromName(
-            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.WARM_DAWN.name,
+            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.MORNING_PIANO.name,
         )
 
         val initialSession = ActiveAlarmSession(
@@ -84,12 +91,23 @@ class AlarmForegroundService : Service() {
             dawnStartMillis = dawnStart,
             alarmTriggerMillis = alarmTrigger,
             soundProfile = profile,
+            preWakeNatureActive = startNatureWithDawn,
+            preWakeNatureSound = natureSound,
         )
         AlarmSessionState.update(initialSession)
         promoteToForeground(initialSession)
         launchSessionActivity(initialSession)
 
-        // Hydrate full mission configuration from Room
+        // Start synchronized 15–20 min subconscious nature loop (0.02f -> 0.28f)
+        if (startNatureWithDawn) {
+            val rampSpanMs = (alarmTrigger - now).coerceAtLeast(15_000L)
+            audioPlayer.startPreWakeNature(
+                scope = serviceScope,
+                natureSound = natureSound,
+                rampDurationMs = rampSpanMs,
+            )
+        }
+
         serviceScope.launch {
             val persisted = withContext(Dispatchers.IO) { alarmRepository.getAlarmById(alarmId) }
             activeSchedule = persisted
@@ -99,6 +117,54 @@ class AlarmForegroundService : Service() {
                 AlarmSessionState.update(hydrated)
                 promoteToForeground(hydrated)
             }
+        }
+    }
+
+    /**
+     * Triggered when Pre-Wake Nature Sound starts independently of Dawn Simulation
+     * (either Dawn is OFF, or Dawn started earlier e.g. 30 min vs 15 min pre-wake).
+     */
+    private fun handleStartPreWakeNature(intent: Intent) {
+        AlarmWakeLock.acquire(this)
+        cancelWakeUpCheckWatchdog()
+
+        val alarmId = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_ID, PRIMARY_ALARM_ID)
+        val wakeMinutes = intent.getIntExtra(AlarmConstants.EXTRA_WAKE_MINUTES, 7 * 60)
+        val now = System.currentTimeMillis()
+        val alarmTrigger = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_TRIGGER_MILLIS, now + 15 * 60_000L)
+        val natureSound = PreWakeNatureSound.fromName(
+            intent.getStringExtra(AlarmConstants.EXTRA_PRE_WAKE_NATURE_SOUND) ?: PreWakeNatureSound.FOREST_BIRDS.name,
+        )
+        val profile = SoundProfile.fromName(
+            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.MORNING_PIANO.name,
+        )
+
+        val rampSpanMs = (alarmTrigger - now).coerceAtLeast(15_000L)
+        audioPlayer.startPreWakeNature(
+            scope = serviceScope,
+            natureSound = natureSound,
+            rampDurationMs = rampSpanMs,
+        )
+
+        val existing = AlarmSessionState.session.value
+        if (existing != null && existing.phase == ActiveAlarmPhase.DAWN) {
+            // Dawn screen is already active — layer nature sound smoothly onto it
+            AlarmSessionState.updatePreWakeNatureActive(active = true, sound = natureSound)
+            AlarmSessionState.session.value?.let { promoteToForeground(it) }
+        } else {
+            // Dawn is off — run quiet foreground pre-wake nature audio without waking screen yet
+            val session = ActiveAlarmSession(
+                alarmId = alarmId,
+                phase = ActiveAlarmPhase.PRE_WAKE_AUDIO_ONLY,
+                wakeMinutes = wakeMinutes,
+                dawnStartMillis = now,
+                alarmTriggerMillis = alarmTrigger,
+                soundProfile = profile,
+                preWakeNatureActive = true,
+                preWakeNatureSound = natureSound,
+            )
+            AlarmSessionState.update(session)
+            promoteToForeground(session)
         }
     }
 
@@ -112,7 +178,7 @@ class AlarmForegroundService : Service() {
         val dawnStart = intent.getLongExtra(AlarmConstants.EXTRA_DAWN_START_MILLIS, now)
         val alarmTrigger = intent.getLongExtra(AlarmConstants.EXTRA_ALARM_TRIGGER_MILLIS, now)
         val profile = SoundProfile.fromName(
-            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.WARM_DAWN.name,
+            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.MORNING_PIANO.name,
         )
         val fallbackUri = intent.getStringExtra(AlarmConstants.EXTRA_CUSTOM_SOUND_URI)
         val fallbackVib = intent.getBooleanExtra(AlarmConstants.EXTRA_PROGRESSIVE_VIBRATION, true)
@@ -124,6 +190,7 @@ class AlarmForegroundService : Service() {
             dawnStartMillis = dawnStart,
             alarmTriggerMillis = alarmTrigger,
             soundProfile = profile,
+            preWakeNatureActive = false,
         )
         AlarmSessionState.update(immediateSession)
         promoteToForeground(immediateSession)
@@ -136,6 +203,7 @@ class AlarmForegroundService : Service() {
             promoteToForeground(hydratedSession)
             launchSessionActivity(hydratedSession)
 
+            // Crossfades out pre-wake nature audio (4.5s) while ramping real acoustic alarm (75s)
             startRingingAudioAndVibration(
                 profile = persisted.soundProfile,
                 customUri = persisted.customSoundUri ?: fallbackUri,
@@ -162,7 +230,7 @@ class AlarmForegroundService : Service() {
         val now = System.currentTimeMillis()
         val deadline = now + AlarmConstants.WAKE_UP_CHECK_WINDOW_MS
         val profile = SoundProfile.fromName(
-            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.WARM_DAWN.name,
+            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.MORNING_PIANO.name,
         )
 
         val checkSession = ActiveAlarmSession(
@@ -178,13 +246,13 @@ class AlarmForegroundService : Service() {
         promoteToForeground(checkSession)
         launchSessionActivity(checkSession)
 
-        // Gentle soft wake-up check chime so user notices the 30-second prompt
-        audioPlayer.start(
+        // Gentle acoustic kalimba reminder for the 30-second wake-up check
+        audioPlayer.startMainAlarm(
             scope = serviceScope,
-            profile = SoundProfile.ANALOG_PULSE,
+            profile = SoundProfile.WARM_KALIMBA,
             customSoundUri = null,
             rampDurationMs = AlarmConstants.WAKE_UP_CHECK_WINDOW_MS,
-            initialGainFraction = 0.20f,
+            initialGainFraction = 0.18f,
             onProgress = {},
         )
         progressiveVibrator.start(
@@ -192,7 +260,6 @@ class AlarmForegroundService : Service() {
             rampDurationMs = AlarmConstants.WAKE_UP_CHECK_WINDOW_MS,
         )
 
-        // Authoritative 30-second server-side watchdog: if user didn't confirm "Ayaktayım", restart full alarm!
         wakeUpCheckTimeoutJob = serviceScope.launch {
             delay(AlarmConstants.WAKE_UP_CHECK_WINDOW_MS)
             val live = AlarmSessionState.session.value
@@ -203,7 +270,7 @@ class AlarmForegroundService : Service() {
     }
 
     private suspend fun restartFullAlarmAfterMissedCheck(alarmId: Long) {
-        audioPlayer.stop()
+        audioPlayer.stopAll()
         progressiveVibrator.stop()
         val persisted = withContext(Dispatchers.IO) { alarmRepository.getAlarmById(alarmId) }
         activeSchedule = persisted
@@ -251,7 +318,7 @@ class AlarmForegroundService : Service() {
             current?.wakeMinutes ?: 7 * 60,
         )
         val profile = current?.soundProfile ?: SoundProfile.fromName(
-            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.WARM_DAWN.name,
+            intent.getStringExtra(AlarmConstants.EXTRA_SOUND_PROFILE) ?: SoundProfile.MORNING_PIANO.name,
         )
         val schedule = activeSchedule
 
@@ -294,7 +361,7 @@ class AlarmForegroundService : Service() {
         customUri: String?,
         enableVibration: Boolean,
     ) {
-        audioPlayer.start(
+        audioPlayer.startMainAlarm(
             scope = serviceScope,
             profile = profile,
             customSoundUri = customUri,
@@ -337,7 +404,7 @@ class AlarmForegroundService : Service() {
     }
 
     private fun stopPlaybackAndCleanup() {
-        audioPlayer.stop()
+        audioPlayer.stopAll()
         progressiveVibrator.stop()
         AlarmSessionState.update(null)
         AlarmWakeLock.release()
@@ -346,7 +413,7 @@ class AlarmForegroundService : Service() {
 
     override fun onDestroy() {
         cancelWakeUpCheckWatchdog()
-        audioPlayer.stop()
+        audioPlayer.stopAll()
         progressiveVibrator.stop()
         AlarmSessionState.update(null)
         AlarmWakeLock.release()
@@ -359,6 +426,7 @@ class AlarmForegroundService : Service() {
     private fun ActiveAlarmSession.withScheduleMetadata(schedule: AlarmSchedule): ActiveAlarmSession =
         copy(
             soundProfile = schedule.soundProfile,
+            preWakeNatureSound = schedule.preWakeNatureSound,
             missionType = schedule.missionType,
             targetStepCount = schedule.targetStepCount,
             targetShakeCount = schedule.targetShakeCount,

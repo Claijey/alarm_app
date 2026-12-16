@@ -8,6 +8,8 @@ import com.aaalarm.model.DEFAULT_STEP_MISSION_TARGET
 import com.aaalarm.model.DawnDurationOption
 import com.aaalarm.model.MissionType
 import com.aaalarm.model.PRIMARY_ALARM_ID
+import com.aaalarm.model.PreWakeDurationOption
+import com.aaalarm.model.PreWakeNatureSound
 import com.aaalarm.model.SoundProfile
 import com.aaalarm.model.maskToRepeatDays
 import com.aaalarm.model.repeatDaysToMask
@@ -21,7 +23,10 @@ data class AlarmEntity(
     val isEnabled: Boolean,
     val repeatDaysMask: Int,
     val dawnDurationMinutes: Int,
-    val soundProfileName: String,
+    val preWakeNatureEnabled: Boolean = true,
+    val preWakeDurationMinutes: Int = PreWakeDurationOption.FIFTEEN.minutes,
+    val preWakeNatureSoundName: String = PreWakeNatureSound.FOREST_BIRDS.name,
+    val soundProfileName: String = SoundProfile.MORNING_PIANO.name,
     val customSoundUri: String? = null,
     val customSoundTitle: String? = null,
     val progressiveVibration: Boolean = true,
@@ -41,6 +46,9 @@ data class AlarmEntity(
         isEnabled = isEnabled,
         repeatDays = maskToRepeatDays(repeatDaysMask),
         dawnDuration = DawnDurationOption.fromMinutes(dawnDurationMinutes),
+        preWakeNatureEnabled = preWakeNatureEnabled,
+        preWakeDuration = PreWakeDurationOption.fromMinutes(preWakeDurationMinutes),
+        preWakeNatureSound = PreWakeNatureSound.fromName(preWakeNatureSoundName),
         soundProfile = SoundProfile.fromName(soundProfileName),
         customSoundUri = customSoundUri,
         customSoundTitle = customSoundTitle,
@@ -63,6 +71,9 @@ data class AlarmEntity(
             isEnabled = schedule.isEnabled,
             repeatDaysMask = repeatDaysToMask(schedule.repeatDays),
             dawnDurationMinutes = schedule.dawnDuration.minutes,
+            preWakeNatureEnabled = schedule.preWakeNatureEnabled,
+            preWakeDurationMinutes = schedule.preWakeDuration.minutes,
+            preWakeNatureSoundName = schedule.preWakeNatureSound.name,
             soundProfileName = schedule.soundProfile.name,
             customSoundUri = schedule.customSoundUri,
             customSoundTitle = schedule.customSoundTitle,

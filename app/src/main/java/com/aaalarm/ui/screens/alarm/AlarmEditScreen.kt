@@ -62,6 +62,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aaalarm.model.AlarmSchedule
 import com.aaalarm.model.DawnDurationOption
 import com.aaalarm.model.MissionType
+import com.aaalarm.model.PreWakeDurationOption
+import com.aaalarm.model.PreWakeNatureSound
 import com.aaalarm.model.SoundProfile
 import com.aaalarm.model.Weekday
 import com.aaalarm.model.formatClockTime
@@ -354,6 +356,9 @@ fun AlarmEditScreen(
                 onToggleWakeUpCheck = viewModel::onToggleWakeUpCheck,
                 onToggleDay = viewModel::onToggleRepeatDay,
                 onSelectDawnDuration = viewModel::onSelectDawnDuration,
+                onTogglePreWakeNature = viewModel::onTogglePreWakeNature,
+                onSelectPreWakeDuration = viewModel::onSelectPreWakeDuration,
+                onSelectPreWakeNatureSound = viewModel::onSelectPreWakeNatureSound,
                 onSelectSound = { profile ->
                     if (profile == SoundProfile.CUSTOM_LOCAL) {
                         audioPickerLauncher.launch(arrayOf("audio/*"))
@@ -523,6 +528,9 @@ private fun SecondaryAlarmSettingsSheet(
     onToggleWakeUpCheck: (Boolean) -> Unit,
     onToggleDay: (Weekday) -> Unit,
     onSelectDawnDuration: (DawnDurationOption) -> Unit,
+    onTogglePreWakeNature: (Boolean) -> Unit,
+    onSelectPreWakeDuration: (PreWakeDurationOption) -> Unit,
+    onSelectPreWakeNatureSound: (PreWakeNatureSound) -> Unit,
     onSelectSound: (SoundProfile) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
 ) {
@@ -882,9 +890,130 @@ private fun SecondaryAlarmSettingsSheet(
         HairlineDivider()
         Spacer(modifier = Modifier.height(20.dp))
 
-        // 4. Melodic Sound Profiles + Local Audio Picker
+        // 4. Pre-Wake Subconscious Nature Sound (15 / 20 min before main alarm, 0.02f -> 0.28f)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Ön-Uyandırma Doğa Sesi",
+                    style = type.body.copy(fontWeight = FontWeight.Medium),
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = "Alarmdan önce çok hafif sesle bilinçaltı uyanış",
+                    style = type.numericCaption,
+                    color = colors.textSecondary,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            BedsideSwitch(
+                checked = schedule.preWakeNatureEnabled,
+                onCheckedChange = onTogglePreWakeNature,
+                activeTrackColor = colors.nightBlue,
+            )
+        }
+
+        if (schedule.preWakeNatureEnabled) {
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 15 dk / 20 dk pre-wake lead duration
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PreWakeDurationOption.entries.forEach { option ->
+                    val selected = schedule.preWakeDuration == option
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) colors.nightBlue.copy(alpha = 0.20f) else colors.background,
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) colors.nightBlue else colors.surfaceBorder,
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectPreWakeDuration(option)
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${option.label} önce",
+                            style = type.numericCaption.copy(fontWeight = FontWeight.Medium),
+                            color = if (selected) colors.textPrimary else colors.textSecondary,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Nature track selection (Forest Birds / Gentle Stream)
+            PreWakeNatureSound.entries.forEach { nature ->
+                val selected = schedule.preWakeNatureSound == nature
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectPreWakeNatureSound(nature)
+                        }
+                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.SoundWave,
+                            contentDescription = null,
+                            tint = if (selected) colors.nightBlue else colors.textTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column {
+                            Text(
+                                text = nature.label,
+                                style = type.body.copy(fontWeight = FontWeight.Medium),
+                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                            )
+                            Text(
+                                text = nature.subtitle,
+                                style = type.numericCaption,
+                                color = colors.textTertiary,
+                            )
+                        }
+                    }
+                    if (selected) {
+                        Icon(
+                            imageVector = AppIcons.Check,
+                            contentDescription = null,
+                            tint = colors.nightBlue,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+        HairlineDivider()
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // 5. Real Acoustic Melodic Main Alarm Sounds + Local Audio Picker
         Text(
-            text = "KADEMELİ MELODİK SES (75 SN ARTIŞ)",
+            text = "KADEMELİ AKUSTİK ALARM SESİ (75 SN ARTIŞ)",
             style = type.techLabel,
             color = colors.textTertiary,
         )

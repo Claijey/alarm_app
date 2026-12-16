@@ -36,7 +36,7 @@ class AlarmRepository @Inject constructor(
             Weekday.FRIDAY,
         ),
         dawnDuration = DawnDurationOption.FIFTEEN,
-        soundProfile = SoundProfile.WARM_DAWN,
+        soundProfile = SoundProfile.MORNING_PIANO,
         progressiveVibration = true,
         missionType = MissionType.STEP_COUNT,
         targetStepCount = DEFAULT_STEP_MISSION_TARGET,
