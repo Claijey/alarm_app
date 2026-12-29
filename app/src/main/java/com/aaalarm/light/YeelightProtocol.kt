@@ -23,12 +23,8 @@ object YeelightProtocol {
     private const val DAWN_END_CT = 4500
 
     private val LOCATION_REGEX = Regex("""yeelight://([^:/\s]+):(\d+)""", RegexOption.IGNORE_CASE)
-    private val GET_PROP_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*]""")
-    private val OK_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"ok"\s*]""", RegexOption.IGNORE_CASE)
-    private val BULBS_ARRAY_REGEX = Regex(""""bulbs"\s*:\s*\[(.*?)]""", setOf(RegexOption.DOT_MATCHES_ALL))
-    private val JSON_OBJECT_REGEX = Regex("""\{[^{}]*}""")
-    private val JSON_STRING_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*"((?:\\.|[^"\\])*)"""")
-    private val JSON_INT_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(-?\d+)""")
+    private val GET_PROP_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\]""")
+    private val OK_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"ok"\s*\]""", RegexOption.IGNORE_CASE)
 
     fun buildMSearchPayload(): ByteArray {
         val msg = buildString {
@@ -243,40 +239,168 @@ object YeelightProtocol {
     }
 
     /**
-     * Parses `assets/yeelight_bulbs.json` or persisted bulb list without requiring Android `org.json`.
+     * Parses `assets/yeelight_bulbs.json` or persisted bulb list without regexes or Android `org.json`,
+     * guaranteeing identical initialization on both JVM and Android ART ICU runtimes.
      */
     fun parseSeedJson(json: String): List<YeelightBulb> {
-        val arrayBody = BULBS_ARRAY_REGEX.find(json)?.groupValues?.get(1) ?: return emptyList()
-        return JSON_OBJECT_REGEX.findAll(arrayBody).mapNotNull { objMatch ->
-            val obj = objMatch.value
-            val strings = HashMap<String, String>()
-            JSON_STRING_FIELD_REGEX.findAll(obj).forEach { m ->
-                strings[m.groupValues[1]] = unescapeJson(m.groupValues[2])
-            }
-            val ints = HashMap<String, Int>()
-            JSON_INT_FIELD_REGEX.findAll(obj).forEach { m ->
-                m.groupValues[2].toIntOrNull()?.let { ints[m.groupValues[1]] = it }
-            }
-
-            val ad = strings["ad"] ?: return@mapNotNull null
-            val ip = strings["ip"] ?: return@mapNotNull null
-            val id = strings["id"] ?: return@mapNotNull null
-            val mac = strings["mac"] ?: ""
+        val arrayBody = extractNamedArrayBody(json, "bulbs") ?: return emptyList()
+        return extractTopLevelObjects(arrayBody).mapNotNull { obj ->
+            val fields = parseFlatJsonObject(obj)
+            val ad = fields["ad"] ?: return@mapNotNull null
+            val ip = fields["ip"] ?: return@mapNotNull null
+            val id = fields["id"] ?: return@mapNotNull null
+            val mac = fields["mac"].orEmpty()
+            val port = fields["port"]?.toIntOrNull() ?: DEFAULT_PORT
 
             YeelightBulb(
                 ad = ad,
-                xiaomiAd = strings["xiaomi_ad"] ?: ad,
+                xiaomiAd = fields["xiaomi_ad"] ?: ad,
                 ip = ip,
-                port = ints["port"] ?: DEFAULT_PORT,
+                port = port,
                 id = normalizeHexId(id),
-                did = strings["did"].orEmpty(),
+                did = fields["did"].orEmpty(),
                 mac = normalizeMac(mac),
-                model = strings["model"].orEmpty(),
-                ssdpModel = strings["ssdp_model"].orEmpty(),
-                fwVer = strings["fw_ver"].orEmpty(),
-                ssdpFwVer = strings["ssdp_fw_ver"].orEmpty(),
+                model = fields["model"].orEmpty(),
+                ssdpModel = fields["ssdp_model"].orEmpty(),
+                fwVer = fields["fw_ver"].orEmpty(),
+                ssdpFwVer = fields["ssdp_fw_ver"].orEmpty(),
             )
-        }.toList()
+        }
+    }
+
+    private fun extractNamedArrayBody(json: String, fieldName: String): String? {
+        val keyToken = "\"$fieldName\""
+        val keyIdx = json.indexOf(keyToken)
+        if (keyIdx < 0) return null
+        val startBracket = json.indexOf('[', keyIdx + keyToken.length)
+        if (startBracket < 0) return null
+
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in startBracket until json.length) {
+            val ch = json[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) {
+                            return json.substring(startBracket + 1, i)
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractTopLevelObjects(arrayBody: String): List<String> {
+        val result = ArrayList<String>()
+        var objStart = -1
+        var depth = 0
+        var inString = false
+        var escaped = false
+
+        for (i in arrayBody.indices) {
+            val ch = arrayBody[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> {
+                        if (depth == 0) objStart = i
+                        depth++
+                    }
+                    '}' -> {
+                        depth--
+                        if (depth == 0 && objStart >= 0) {
+                            result.add(arrayBody.substring(objStart, i + 1))
+                            objStart = -1
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun parseFlatJsonObject(obj: String): Map<String, String> {
+        val map = HashMap<String, String>()
+        var i = 0
+        val len = obj.length
+
+        fun skipWs() {
+            while (i < len && obj[i].isWhitespace()) i++
+        }
+
+        fun readJsonString(): String? {
+            skipWs()
+            if (i >= len || obj[i] != '"') return null
+            i++
+            val sb = StringBuilder()
+            while (i < len) {
+                val ch = obj[i++]
+                if (ch == '\\' && i < len) {
+                    val esc = obj[i++]
+                    when (esc) {
+                        '"' -> sb.append('"')
+                        '\\' -> sb.append('\\')
+                        '/' -> sb.append('/')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        else -> sb.append(esc)
+                    }
+                } else if (ch == '"') {
+                    return sb.toString()
+                } else {
+                    sb.append(ch)
+                }
+            }
+            return null
+        }
+
+        while (i < len) {
+            skipWs()
+            if (i >= len) break
+            val ch = obj[i]
+            if (ch == '{' || ch == ',' || ch == '}') {
+                i++
+                continue
+            }
+            val key = readJsonString() ?: break
+            skipWs()
+            if (i >= len || obj[i] != ':') break
+            i++
+            skipWs()
+            if (i >= len) break
+            val value = if (obj[i] == '"') {
+                readJsonString() ?: break
+            } else {
+                val start = i
+                while (i < len && obj[i] != ',' && obj[i] != '}') i++
+                obj.substring(start, i).trim()
+            }
+            map[key] = value
+        }
+        return map
     }
 
     fun encodeBulbsJson(bulbs: List<YeelightBulb>): String = buildString {
@@ -304,10 +428,4 @@ object YeelightProtocol {
         value
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
-
-    private fun unescapeJson(value: String): String =
-        value
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\")
-            .replace("\\/", "/")
 }

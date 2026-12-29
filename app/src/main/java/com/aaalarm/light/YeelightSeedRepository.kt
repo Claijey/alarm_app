@@ -115,11 +115,14 @@ class YeelightSeedRepository @Inject constructor(
     }
 
     private fun readAssetSeeds(): List<YeelightBulb> =
-        runCatching {
+        try {
             context.assets.open(ASSET_FILE).bufferedReader(Charsets.UTF_8).use { reader ->
                 YeelightProtocol.parseSeedJson(reader.readText())
             }
-        }.getOrDefault(emptyList())
+        } catch (e: Exception) {
+            android.util.Log.e("YeelightSeedRepo", "Failed to read $ASSET_FILE", e)
+            emptyList()
+        }
 
     private fun ipKey(bulbId: String): String =
         KEY_IP_PREFIX + YeelightProtocol.normalizeHexId(bulbId)

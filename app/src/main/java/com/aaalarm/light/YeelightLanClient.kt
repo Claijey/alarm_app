@@ -39,10 +39,12 @@ class YeelightLanClient @Inject constructor(
     suspend fun discoverBulbs(timeoutMs: Long = DEFAULT_SSDP_TIMEOUT_MS): List<YeelightDiscoveryRecord> =
         withContext(Dispatchers.IO) {
             val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val multicastLock = wifiManager?.createMulticastLock("aaalarm_yeelight_ssdp")?.apply {
-                setReferenceCounted(false)
-                runCatching { acquire() }
-            }
+            val multicastLock = runCatching {
+                wifiManager?.createMulticastLock("aaalarm_yeelight_ssdp")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
 
             val discovered = LinkedHashMap<String, YeelightDiscoveryRecord>()
             var socket: DatagramSocket? = null

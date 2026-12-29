@@ -177,7 +177,7 @@ fun LightsScreen(
                 }
             }
 
-            if (!state.statusBanner.isNullOrBlank()) {
+            state.statusBanner?.takeIf { it.isNotBlank() }?.let { banner ->
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier
@@ -191,7 +191,7 @@ fun LightsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = state.statusBanner!!,
+                        text = banner,
                         style = type.numericCaption,
                         color = colors.textSecondary,
                         maxLines = 1,

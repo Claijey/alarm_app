@@ -204,4 +204,33 @@ class YeelightProtocolTest {
         assertEquals(2, all.resolveTargets(bulbs).size)
         assertEquals("Tüm ampuller", all.formatTargetSummary(bulbs))
     }
+
+    @Test
+    fun `parses bulb names containing braces and brackets safely`() {
+        val tricky = listOf(
+            YeelightBulb(
+                ad = "Oda {1} [Gu10]",
+                ip = "192.168.0.34",
+                id = "0x000000001b183b3c",
+                mac = "B4:60:ED:4C:63:50",
+            ),
+        )
+        val encoded = YeelightProtocol.encodeBulbsJson(tricky)
+        val decoded = YeelightProtocol.parseSeedJson(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals("Oda {1} [Gu10]", decoded[0].ad)
+    }
+
+    @Test
+    fun `YeelightProtocol regex sources escape literal closing brackets for Android ICU`() {
+        val sourceFile = File("src/main/java/com/aaalarm/light/YeelightProtocol.kt")
+            .takeIf { it.exists() }
+            ?: File("app/src/main/java/com/aaalarm/light/YeelightProtocol.kt")
+        val regexLines = sourceFile.readLines().filter { it.contains("Regex(") }
+        assertTrue(regexLines.isNotEmpty())
+        regexLines.forEach { line ->
+            // Must not contain raw unescaped `}` or trailing unescaped `]` outside character classes
+            assertFalse("Unexpected unescaped brace in: $line", Regex("""(?<!\\)[{}]""").containsMatchIn(line))
+        }
+    }
 }
