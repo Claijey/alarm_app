@@ -43,6 +43,7 @@ import com.aaalarm.ui.permissions.PermissionWizardScreen
 import com.aaalarm.ui.screens.alarm.AlarmEditScreen
 import com.aaalarm.ui.screens.analytics.SleepAnalyticsScreen
 import com.aaalarm.ui.screens.home.HomeScreen
+import com.aaalarm.ui.screens.lights.LightsScreen
 import com.aaalarm.ui.theme.AAALarmTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ enum class AppDestination(
 ) {
     HOME("BUGÜN", AppIcons.BedsideClock),
     ALARM("UYKU YAYI", AppIcons.SleepArc),
+    LIGHTS("IŞIKLAR", AppIcons.LightBulb),
     ANALYTICS("ANALİZ", AppIcons.TimelineBars),
 }
 
@@ -61,6 +63,7 @@ enum class AppDestination(
 class AppRootViewModel @Inject constructor(
     private val onboardingPreferences: OnboardingPreferences,
     private val alarmRepository: AlarmRepository,
+    private val lightScheduleRepository: com.aaalarm.light.LightScheduleRepository,
     private val sleepApiManager: com.aaalarm.sleep.SleepApiManager,
 ) : ViewModel() {
     val isWizardCompleted = onboardingPreferences.isWizardCompleted
@@ -68,9 +71,10 @@ class AppRootViewModel @Inject constructor(
     fun onCompletePermissionWizard() {
         onboardingPreferences.markWizardCompleted()
         sleepApiManager.registerIfPermitted()
-        // Reschedule active alarms in case exact-alarm permission was just granted
+        // Reschedule active alarms and light tasks in case exact-alarm permission was just granted
         viewModelScope.launch {
             alarmRepository.rescheduleAllEnabled()
+            lightScheduleRepository.rescheduleAllEnabled()
         }
     }
 }
@@ -123,6 +127,8 @@ fun AAALarmApp(
                     onSavedNavigateHome = { currentDestination = AppDestination.HOME },
                 )
 
+                AppDestination.LIGHTS -> LightsScreen()
+
                 AppDestination.ANALYTICS -> SleepAnalyticsScreen()
             }
         }
@@ -150,7 +156,7 @@ private fun BedsideBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(68.dp)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -186,6 +192,8 @@ private fun BedsideBottomBar(
                         text = destination.label,
                         style = type.techLabel,
                         color = tint,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

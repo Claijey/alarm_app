@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.aaalarm.data.AlarmRepository
 import com.aaalarm.data.SleepRepository
+import com.aaalarm.light.LightScheduleRepository
 import com.aaalarm.sleep.SleepApiManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -15,14 +16,18 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Restores active Room alarms, Google Sleep API registration, and WorkManager wind-down
- * reminder after device reboot, time/timezone shifts, or exact-alarm permission changes.
+ * Restores active Room alarms, scheduled Yeelight bulb tasks, Google Sleep API registration,
+ * and WorkManager wind-down reminder after device reboot, time/timezone shifts, or exact-alarm
+ * permission changes.
  */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var alarmRepository: AlarmRepository
+
+    @Inject
+    lateinit var lightScheduleRepository: LightScheduleRepository
 
     @Inject
     lateinit var sleepRepository: SleepRepository
@@ -45,6 +50,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 alarmRepository.rescheduleAllEnabled()
+                lightScheduleRepository.rescheduleAllEnabled()
                 sleepApiManager.registerIfPermitted()
                 val primary = alarmRepository.getAlarmById()
                 sleepRepository.evaluateCoach(

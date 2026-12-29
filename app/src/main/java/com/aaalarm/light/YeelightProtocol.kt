@@ -165,6 +165,49 @@ object YeelightProtocol {
         return """{"id":$id,"method":"set_rgb","params":[$clamped,"$effect",$dur]}""" + "\r\n"
     }
 
+    /**
+     * Hardware-timed sunrise ramp using Yeelight `start_cf` (mode 2 = color temperature).
+     * Runs entirely inside the bulb so the phone can return to sleep immediately.
+     */
+    fun buildDawnColorFlowCommand(
+        endBrightness: Int = 100,
+        endColorTemp: Int = DAWN_END_CT,
+        durationMinutes: Int = 15,
+        id: Int = 1,
+    ): String {
+        val clampedBright = endBrightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        val clampedEndCt = endColorTemp.coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+        val totalMs = (durationMinutes.coerceAtLeast(1) * 60_000L).coerceAtLeast(1_000L)
+        val step1Ms = (totalMs * 2L / 5L).coerceAtLeast(500L)
+        val step2Ms = (totalMs - step1Ms).coerceAtLeast(500L)
+        val midBright = ((MIN_BRIGHTNESS + clampedBright) * 0.45f).roundToInt()
+            .coerceIn(MIN_BRIGHTNESS, clampedBright)
+        val midCt = ((DAWN_START_CT + clampedEndCt) / 2).coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+        val expr = "$step1Ms,2,$midCt,$midBright,$step2Ms,2,$clampedEndCt,$clampedBright"
+        // count=2 tuples, action=1 (stay at final state)
+        return """{"id":$id,"method":"start_cf","params":[2,1,"$expr"]}""" + "\r\n"
+    }
+
+    /**
+     * Hardware-timed dimming ramp using Yeelight `start_cf`.
+     * When [turnOffAtEnd] is true, action=2 powers the bulb off cleanly when dimming finishes.
+     */
+    fun buildSunsetDimFlowCommand(
+        endBrightness: Int = 10,
+        endColorTemp: Int = DAWN_START_CT,
+        durationMinutes: Int = 15,
+        turnOffAtEnd: Boolean = false,
+        id: Int = 1,
+    ): String {
+        val clampedBright = endBrightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        val clampedCt = endColorTemp.coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+        val totalMs = (durationMinutes.coerceAtLeast(1) * 60_000L).coerceAtLeast(1_000L)
+        val action = if (turnOffAtEnd) 2 else 1
+        val expr = "$totalMs,2,$clampedCt,$clampedBright"
+        // count=1 tuple
+        return """{"id":$id,"method":"start_cf","params":[1,$action,"$expr"]}""" + "\r\n"
+    }
+
     fun parseGetPropResponse(responseLine: String): YeelightBulbState? {
         val match = GET_PROP_RESULT_REGEX.find(responseLine) ?: return null
         val power = match.groupValues[1]
@@ -200,7 +243,7 @@ object YeelightProtocol {
     }
 
     /**
-     * Parses `assets/yeelight_bulbs.json` without requiring Android's `org.json` runtime.
+     * Parses `assets/yeelight_bulbs.json` or persisted bulb list without requiring Android `org.json`.
      */
     fun parseSeedJson(json: String): List<YeelightBulb> {
         val arrayBody = BULBS_ARRAY_REGEX.find(json)?.groupValues?.get(1) ?: return emptyList()
@@ -218,7 +261,7 @@ object YeelightProtocol {
             val ad = strings["ad"] ?: return@mapNotNull null
             val ip = strings["ip"] ?: return@mapNotNull null
             val id = strings["id"] ?: return@mapNotNull null
-            val mac = strings["mac"] ?: return@mapNotNull null
+            val mac = strings["mac"] ?: ""
 
             YeelightBulb(
                 ad = ad,
@@ -235,6 +278,32 @@ object YeelightProtocol {
             )
         }.toList()
     }
+
+    fun encodeBulbsJson(bulbs: List<YeelightBulb>): String = buildString {
+        append("{\"schema_version\":1,\"bulbs\":[")
+        bulbs.forEachIndexed { idx, b ->
+            if (idx > 0) append(',')
+            append('{')
+            append("\"ad\":\"").append(escapeJson(b.ad)).append("\",")
+            append("\"xiaomi_ad\":\"").append(escapeJson(b.xiaomiAd)).append("\",")
+            append("\"ip\":\"").append(escapeJson(b.ip)).append("\",")
+            append("\"port\":").append(b.port).append(',')
+            append("\"id\":\"").append(escapeJson(normalizeHexId(b.id))).append("\",")
+            append("\"did\":\"").append(escapeJson(b.did)).append("\",")
+            append("\"mac\":\"").append(escapeJson(normalizeMac(b.mac))).append("\",")
+            append("\"model\":\"").append(escapeJson(b.model)).append("\",")
+            append("\"ssdp_model\":\"").append(escapeJson(b.ssdpModel)).append("\",")
+            append("\"fw_ver\":\"").append(escapeJson(b.fwVer)).append("\",")
+            append("\"ssdp_fw_ver\":\"").append(escapeJson(b.ssdpFwVer)).append('"')
+            append('}')
+        }
+        append("]}")
+    }
+
+    private fun escapeJson(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
 
     private fun unescapeJson(value: String): String =
         value

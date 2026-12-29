@@ -82,6 +82,11 @@
             android:name=".alarm.AlarmReceiver"
             android:exported="false" />
 
+        <!-- Scheduled Yeelight Bulb Task Receiver -->
+        <receiver
+            android:name=".light.LightScheduleReceiver"
+            android:exported="false" />
+
         <!-- Google Play Services Sleep API Receiver -->
         <receiver
             android:name=".sleep.SleepSegmentReceiver"

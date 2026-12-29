@@ -3,7 +3,7 @@
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-16181D?style=flat-square&labelColor=0D0E11&color=F5A65B)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-16181D?style=flat-square&labelColor=0D0E11&color=6B7FA3)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-16181D?style=flat-square&labelColor=0D0E11&color=F5A65B)
-![Tests](https://img.shields.io/badge/Unit%20Tests-22%2F22%20Passing-16181D?style=flat-square&labelColor=0D0E11&color=6B7FA3)
+![Tests](https://img.shields.io/badge/Unit%20Tests-25%2F25%20Passing-16181D?style=flat-square&labelColor=0D0E11&color=6B7FA3)
 
 **AAALarm** is a circadian-first Android alarm clock, dawn simulator, anti-snooze mission engine, and passive sleep coach crafted with a calm, tactile warm-dark bedside instrument aesthetic inspired by Braun, Oura, Apple Sleep, and Rise Science.
 
@@ -56,17 +56,17 @@
 
 - **UI:** Jetpack Compose, Material 3, Custom Compose Canvas (`CircularSleepArc`, `SleepTimelineChart`)
 - **Architecture:** MVVM (`ViewModel` + `StateFlow`), Clean Domain UseCase (`SleepCoachUseCase`)
-- **DI & Persistence:** Hilt `2.52`, Room `2.6.1` (`AlarmEntity`, `SleepSessionEntity`), KSP
+- **DI & Persistence:** Hilt `2.52`, Room `2.6.1` (v7, `AlarmEntity`, `SleepSessionEntity`, `LightScheduleEntity`), KSP
 - **Background & Vision:** `AlarmManager.setAlarmClock()`, `ForegroundService`, `WorkManager`, CameraX `1.4.0`, ML Kit Barcode Scanning `17.3.0`, Google Play Services Sleep API
 
 ```text
 app/src/main/java/com/aaalarm/
 ├── alarm/          # AlarmScheduler, AlarmForegroundService, ProgressiveAlarmPlayer, Receivers
 ├── data/           # AlarmRepository, SleepRepository, OnboardingPreferences
-│   └── local/      # AAALarmDatabase (v3), AlarmEntity/Dao, SleepSessionEntity/Dao
+│   └── local/      # AAALarmDatabase (v7 + MIGRATION_6_7), Alarm/SleepSession/LightSchedule entities & DAOs
 ├── di/             # Hilt AppModule
 ├── domain/         # SleepCoachUseCase (15 JUnit tests)
-├── light/          # YeelightLanClient (SSDP + TCP 55443 retry), YeelightSeedRepository, YeelightProtocol
+├── light/          # YeelightLanClient (SSDP + /24 scan + TCP 55443 retry), YeelightSeedRepository, LightSchedule*
 ├── model/          # Domain models & sleep-cycle utilities
 ├── sleep/          # SleepApiManager, SleepSegmentReceiver, PassiveSleepReceiver, WindDownWorker
 └── ui/
@@ -74,7 +74,7 @@ app/src/main/java/com/aaalarm/
     ├── dawn/       # DawnAlarmActivity, WakeUpCheckActivity
     ├── missions/   # BarcodeScannerView, StepMissionTracker, EmergencyHoldButton
     ├── permissions/# PermissionHelper, PermissionWizardScreen
-    ├── screens/    # home/, alarm/, analytics/
+    ├── screens/    # home/, alarm/, lights/, analytics/
     └── theme/      # Theme.kt (circadian warm dark palette & tnum typography)
 ```
 

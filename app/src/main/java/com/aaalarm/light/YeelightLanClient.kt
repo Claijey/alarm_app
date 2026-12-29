@@ -184,6 +184,142 @@ class YeelightLanClient @Inject constructor(
     ): YeelightCommandResult =
         sendWithRediscovery(bulb, YeelightProtocol.buildSetColorTempCommand(colorTemp, durationMs)).second
 
+    suspend fun setRgb(
+        bulb: YeelightBulb,
+        rgb: Int,
+        durationMs: Int = 500,
+    ): YeelightCommandResult =
+        sendWithRediscovery(bulb, YeelightProtocol.buildSetRgbCommand(rgb, durationMs)).second
+
+    suspend fun applyScene(
+        bulb: YeelightBulb,
+        brightness: Int,
+        colorTemp: Int,
+        durationMs: Int = 500,
+    ): YeelightCommandResult {
+        val powerRes = setPower(bulb, on = true, durationMs = durationMs)
+        if (!powerRes.ok) return powerRes
+        val ctRes = setColorTemp(bulb, colorTemp, durationMs = durationMs)
+        if (!ctRes.ok) return ctRes
+        return setBrightness(bulb, brightness, durationMs = durationMs)
+    }
+
+    /**
+     * Executes a scheduled light action on a single bulb using Yeelight hardware-timed
+     * transitions (`start_cf` / `smooth`) so the phone can return to sleep immediately.
+     */
+    suspend fun executeScheduleAction(
+        bulb: YeelightBulb,
+        action: LightTaskAction,
+        targetBrightness: Int,
+        targetColorTemp: Int,
+        transitionMinutes: Int,
+    ): YeelightCommandResult {
+        val smoothMs = if (transitionMinutes > 0) {
+            (transitionMinutes * 60_000).coerceAtMost(3_600_000)
+        } else {
+            600
+        }
+        return when (action) {
+            LightTaskAction.TURN_ON -> {
+                val p = sendCommandFast(bulb, YeelightProtocol.buildSetPowerCommand(true, 500))
+                if (!p.ok) return p
+                sendCommandFast(bulb, YeelightProtocol.buildSetColorTempCommand(targetColorTemp, smoothMs))
+                sendCommandFast(bulb, YeelightProtocol.buildSetBrightnessCommand(targetBrightness, smoothMs))
+            }
+
+            LightTaskAction.TURN_OFF -> {
+                sendCommandFast(bulb, YeelightProtocol.buildSetPowerCommand(false, if (transitionMinutes > 0) smoothMs else 600))
+            }
+
+            LightTaskAction.APPLY_SCENE -> {
+                val p = sendCommandFast(bulb, YeelightProtocol.buildSetPowerCommand(true, 400))
+                if (!p.ok) return p
+                val ct = sendCommandFast(bulb, YeelightProtocol.buildSetColorTempCommand(targetColorTemp, smoothMs))
+                if (!ct.ok) return ct
+                sendCommandFast(bulb, YeelightProtocol.buildSetBrightnessCommand(targetBrightness, smoothMs))
+            }
+
+            LightTaskAction.DAWN_RAMP -> {
+                val p = sendCommandFast(bulb, YeelightProtocol.buildSetPowerCommand(true, 300))
+                if (!p.ok) return p
+                sendCommandFast(
+                    bulb,
+                    YeelightProtocol.buildDawnColorFlowCommand(
+                        endBrightness = targetBrightness,
+                        endColorTemp = targetColorTemp,
+                        durationMinutes = transitionMinutes.coerceAtLeast(1),
+                    ),
+                )
+            }
+
+            LightTaskAction.SUNSET_DIM -> {
+                sendCommandFast(
+                    bulb,
+                    YeelightProtocol.buildSunsetDimFlowCommand(
+                        endBrightness = targetBrightness,
+                        endColorTemp = targetColorTemp,
+                        durationMinutes = transitionMinutes.coerceAtLeast(1),
+                        turnOffAtEnd = targetBrightness <= 1,
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Fallback local `/24` TCP 55443 probe for routers that drop SSDP multicast packets.
+     */
+    suspend fun scanSubnetForBulbs(
+        port: Int = YeelightProtocol.DEFAULT_PORT,
+        connectTimeoutMs: Int = 320,
+    ): List<YeelightDiscoveryRecord> = withContext(Dispatchers.IO) {
+        val prefix = detectLocalIpv4Prefix() ?: return@withContext emptyList()
+        val semaphore = kotlinx.coroutines.sync.Semaphore(32)
+        coroutineScope {
+            (1..254).map { host ->
+                async {
+                    semaphore.acquire()
+                    try {
+                        val ip = "$prefix.$host"
+                        var socket: Socket? = null
+                        try {
+                            socket = Socket()
+                            socket.connect(InetSocketAddress(ip, port), connectTimeoutMs)
+                            socket.soTimeout = 1_200
+                            socket.getOutputStream().write(
+                                YeelightProtocol.buildGetPropCommand().toByteArray(Charsets.UTF_8),
+                            )
+                            socket.getOutputStream().flush()
+                            val line = BufferedReader(
+                                InputStreamReader(socket.getInputStream(), Charsets.UTF_8),
+                            ).readLine()
+                            val state = line?.let { YeelightProtocol.parseGetPropResponse(it) }
+                            if (state != null) {
+                                YeelightDiscoveryRecord(
+                                    ip = ip,
+                                    port = port,
+                                    id = YeelightProtocol.normalizeHexId(ip.replace(".", "")),
+                                    model = "yeelight_tcp",
+                                    fwVer = "",
+                                    state = state,
+                                )
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        } finally {
+                            runCatching { socket?.close() }
+                        }
+                    } finally {
+                        semaphore.release()
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
     /**
      * Applies a normalized sunrise progress (0.0 -> 1.0) across the provided bulbs in parallel.
      */
@@ -195,13 +331,43 @@ class YeelightLanClient @Inject constructor(
         val step = YeelightProtocol.computeDawnStep(progress)
         bulbs.map { bulb ->
             async {
-                val powerRes = setPower(bulb, on = true, durationMs = durationMs)
-                if (!powerRes.ok) return@async bulb.ad to powerRes
-                val ctRes = setColorTemp(bulb, step.colorTemp, durationMs = durationMs)
-                if (!ctRes.ok) return@async bulb.ad to ctRes
-                bulb.ad to setBrightness(bulb, step.brightness, durationMs = durationMs)
+                bulb.ad to applyScene(
+                    bulb = bulb,
+                    brightness = step.brightness,
+                    colorTemp = step.colorTemp,
+                    durationMs = durationMs,
+                )
             }
         }.awaitAll().toMap()
+    }
+
+    private suspend fun sendCommandFast(
+        bulb: YeelightBulb,
+        command: String,
+    ): YeelightCommandResult = sendCommand(
+        ip = bulb.ip,
+        port = bulb.port,
+        command = command,
+        maxAttempts = 2,
+        connectTimeoutMs = 1_800,
+        readTimeoutMs = 1_800,
+    )
+
+    private fun detectLocalIpv4Prefix(): String? {
+        val ifaces = runCatching { java.net.NetworkInterface.getNetworkInterfaces() }.getOrNull() ?: return null
+        while (ifaces.hasMoreElements()) {
+            val iface = ifaces.nextElement()
+            if (!iface.isUp || iface.isLoopback) continue
+            val addrs = iface.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val addr = addrs.nextElement()
+                val ip = addr.hostAddress ?: continue
+                if (addr is java.net.Inet4Address && !addr.isLoopbackAddress && ip.count { it == '.' } == 3) {
+                    return ip.substringBeforeLast('.')
+                }
+            }
+        }
+        return null
     }
 
     private suspend fun sendWithRediscovery(

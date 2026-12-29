@@ -132,4 +132,76 @@ class YeelightProtocolTest {
         assertEquals(100, end.brightness)
         assertEquals(4500, end.colorTemp)
     }
+
+    @Test
+    fun `encodes and parses paired bulbs JSON round-trip including empty MAC`() {
+        val input = listOf(
+            YeelightBulb(
+                ad = "Masa \"Lamba\"",
+                ip = "192.168.0.162",
+                id = "0x1b18c1ba",
+                mac = "",
+                model = "yeelink.light.colorc",
+            ),
+            YeelightBulb(
+                ad = "Ampul Orta",
+                ip = "192.168.0.210",
+                id = "0x000000001b18b401",
+                mac = "b4:60:ed:4c:dc:15",
+                model = "yeelink.light.colorc",
+            ),
+        )
+        val encoded = YeelightProtocol.encodeBulbsJson(input)
+        val decoded = YeelightProtocol.parseSeedJson(encoded)
+
+        assertEquals(2, decoded.size)
+        assertEquals("Masa \"Lamba\"", decoded[0].ad)
+        assertEquals("0x000000001b18c1ba", decoded[0].id)
+        assertEquals("", decoded[0].mac)
+        assertEquals("B4:60:ED:4C:DC:15", decoded[1].mac)
+    }
+
+    @Test
+    fun `builds hardware start_cf dawn and sunset flow commands`() {
+        val dawn = YeelightProtocol.buildDawnColorFlowCommand(
+            endBrightness = 100,
+            endColorTemp = 4500,
+            durationMinutes = 10,
+            id = 5,
+        )
+        assertTrue(dawn.startsWith("""{"id":5,"method":"start_cf","params":[2,1,"""))
+        assertTrue(dawn.contains(",2,3250,45,"))
+        assertTrue(dawn.contains(",2,4500,100\"]}"))
+        assertTrue(dawn.endsWith("\r\n"))
+
+        val sunsetOff = YeelightProtocol.buildSunsetDimFlowCommand(
+            endBrightness = 1,
+            endColorTemp = 2000,
+            durationMinutes = 15,
+            turnOffAtEnd = true,
+            id = 6,
+        )
+        assertEquals(
+            """{"id":6,"method":"start_cf","params":[1,2,"900000,2,2000,1"]}""" + "\r\n",
+            sunsetOff,
+        )
+    }
+
+    @Test
+    fun `resolves LightSchedule target bulbs and CSV encoding cleanly`() {
+        val bulbs = listOf(
+            YeelightBulb(ad = "Ampul Orta", ip = "192.168.0.210", id = "0x000000001b18b401", mac = "B4:60:ED:4C:DC:15"),
+            YeelightBulb(ad = "Ampul Masa", ip = "192.168.0.162", id = "0x000000001b18c1ba", mac = "B4:60:ED:4C:E9:CE"),
+        )
+        val csv = LightSchedule.encodeBulbIdsCsv(setOf("0x1b18c1ba"))
+        assertEquals("0x000000001b18c1ba", csv)
+
+        val single = LightSchedule(targetBulbIds = LightSchedule.parseBulbIdsCsv(csv))
+        assertEquals(listOf("Ampul Masa"), single.resolveTargets(bulbs).map { it.ad })
+        assertEquals("Ampul Masa", single.formatTargetSummary(bulbs))
+
+        val all = LightSchedule(targetBulbIds = emptySet())
+        assertEquals(2, all.resolveTargets(bulbs).size)
+        assertEquals("Tüm ampuller", all.formatTargetSummary(bulbs))
+    }
 }

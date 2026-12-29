@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.room.Room
 import com.aaalarm.data.local.AAALarmDatabase
 import com.aaalarm.data.local.AlarmDao
+import com.aaalarm.data.local.LightScheduleDao
 import com.aaalarm.data.local.SleepSessionDao
 import dagger.Module
 import dagger.Provides
@@ -25,6 +26,7 @@ object AppModule {
             AAALarmDatabase::class.java,
             "aaalarm.db",
         )
+            .addMigrations(AAALarmDatabase.MIGRATION_6_7)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -36,6 +38,11 @@ object AppModule {
     @Singleton
     fun provideSleepSessionDao(database: AAALarmDatabase): SleepSessionDao =
         database.sleepSessionDao()
+
+    @Provides
+    @Singleton
+    fun provideLightScheduleDao(database: AAALarmDatabase): LightScheduleDao =
+        database.lightScheduleDao()
 
     @Provides
     @Singleton
