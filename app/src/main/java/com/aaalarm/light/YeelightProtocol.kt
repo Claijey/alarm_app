@@ -1,0 +1,244 @@
+package com.aaalarm.light
+
+import kotlin.math.roundToInt
+
+/**
+ * Pure-Kotlin protocol utilities for Yeelight LAN Control (SSDP + JSON-RPC over TCP 55443).
+ * Zero Android dependencies so all parsing, matching, and serialization are JVM unit-testable.
+ */
+object YeelightProtocol {
+
+    const val SSDP_HOST = "239.255.255.250"
+    const val SSDP_PORT = 1982
+    const val SSDP_ST = "wifi_bulb"
+    const val DEFAULT_PORT = 55443
+
+    const val MIN_BRIGHTNESS = 1
+    const val MAX_BRIGHTNESS = 100
+    const val MIN_COLOR_TEMP = 1700
+    const val MAX_COLOR_TEMP = 6500
+    const val MIN_DURATION_MS = 30
+
+    private const val DAWN_START_CT = 2000
+    private const val DAWN_END_CT = 4500
+
+    private val LOCATION_REGEX = Regex("""yeelight://([^:/\s]+):(\d+)""", RegexOption.IGNORE_CASE)
+    private val GET_PROP_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*]""")
+    private val OK_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"ok"\s*]""", RegexOption.IGNORE_CASE)
+    private val BULBS_ARRAY_REGEX = Regex(""""bulbs"\s*:\s*\[(.*?)]""", setOf(RegexOption.DOT_MATCHES_ALL))
+    private val JSON_OBJECT_REGEX = Regex("""\{[^{}]*}""")
+    private val JSON_STRING_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*"((?:\\.|[^"\\])*)"""")
+    private val JSON_INT_FIELD_REGEX = Regex(""""([^"]+)"\s*:\s*(-?\d+)""")
+
+    fun buildMSearchPayload(): ByteArray {
+        val msg = buildString {
+            append("M-SEARCH * HTTP/1.1\r\n")
+            append("HOST: ").append(SSDP_HOST).append(':').append(SSDP_PORT).append("\r\n")
+            append("MAN: \"ssdp:discover\"\r\n")
+            append("ST: ").append(SSDP_ST).append("\r\n")
+            append("\r\n")
+        }
+        return msg.toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * Normalizes Yeelight hex IDs (e.g. "0x1b18b401" and "0x000000001b18b401") into a canonical
+     * lowercase 16-digit "0x..." form so comparisons remain reliable across protocols.
+     */
+    fun normalizeHexId(rawId: String): String {
+        val cleaned = rawId.trim().lowercase().removePrefix("0x").trimStart('0')
+        if (cleaned.isEmpty()) return "0x0000000000000000"
+        return "0x" + cleaned.padStart(16, '0')
+    }
+
+    fun normalizeMac(rawMac: String): String =
+        rawMac.trim().uppercase().replace('-', ':')
+
+    fun parseSsdpResponse(raw: String, fallbackIp: String = ""): YeelightDiscoveryRecord? {
+        val headers = HashMap<String, String>()
+        raw.lineSequence().forEach { line ->
+            val idx = line.indexOf(':')
+            if (idx > 0) {
+                val key = line.substring(0, idx).trim().lowercase()
+                val value = line.substring(idx + 1).trim()
+                headers[key] = value
+            }
+        }
+
+        val location = headers["location"].orEmpty()
+        val locMatch = LOCATION_REGEX.find(location)
+        val ip = locMatch?.groupValues?.get(1) ?: fallbackIp.trim()
+        val port = locMatch?.groupValues?.get(2)?.toIntOrNull() ?: DEFAULT_PORT
+        val rawId = headers["id"].orEmpty()
+
+        if (ip.isEmpty() || rawId.isEmpty()) return null
+
+        val power = headers["power"]
+        val bright = headers["bright"]?.toIntOrNull()
+        val ct = headers["ct"]?.toIntOrNull()
+        val rgb = headers["rgb"]?.toIntOrNull()
+        val state = if (power != null && bright != null && ct != null && rgb != null) {
+            YeelightBulbState(
+                powerOn = power.equals("on", ignoreCase = true),
+                brightness = bright,
+                colorTemp = ct,
+                rgb = rgb,
+            )
+        } else {
+            null
+        }
+
+        return YeelightDiscoveryRecord(
+            ip = ip,
+            port = port,
+            id = normalizeHexId(rawId),
+            model = headers["model"].orEmpty(),
+            fwVer = headers["fw_ver"].orEmpty(),
+            state = state,
+        )
+    }
+
+    /**
+     * Resolves updated IP addresses by matching SSDP records against configured bulbs using
+     * normalized Yeelight [YeelightBulb.id], so DHCP lease changes do not break control.
+     */
+    fun resolveIpUpdates(
+        seedBulbs: List<YeelightBulb>,
+        discovered: List<YeelightDiscoveryRecord>,
+    ): Map<String, String> {
+        val byId = discovered.associateBy { normalizeHexId(it.id) }
+        val updates = LinkedHashMap<String, String>()
+        seedBulbs.forEach { bulb ->
+            val normId = normalizeHexId(bulb.id)
+            val match = byId[normId] ?: return@forEach
+            if (match.ip.isNotBlank() && match.ip != bulb.ip) {
+                updates[normId] = match.ip
+            }
+        }
+        return updates
+    }
+
+    fun buildGetPropCommand(id: Int = 1): String =
+        """{"id":$id,"method":"get_prop","params":["power","bright","ct","rgb"]}""" + "\r\n"
+
+    fun buildSetPowerCommand(
+        on: Boolean,
+        durationMs: Int = 500,
+        id: Int = 1,
+    ): String {
+        val state = if (on) "on" else "off"
+        val effect = if (durationMs > 0) "smooth" else "sudden"
+        val dur = if (durationMs > 0) durationMs.coerceAtLeast(MIN_DURATION_MS) else 0
+        return """{"id":$id,"method":"set_power","params":["$state","$effect",$dur]}""" + "\r\n"
+    }
+
+    fun buildSetBrightnessCommand(
+        brightness: Int,
+        durationMs: Int = 500,
+        id: Int = 1,
+    ): String {
+        val clamped = brightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        val effect = if (durationMs > 0) "smooth" else "sudden"
+        val dur = if (durationMs > 0) durationMs.coerceAtLeast(MIN_DURATION_MS) else 0
+        return """{"id":$id,"method":"set_bright","params":[$clamped,"$effect",$dur]}""" + "\r\n"
+    }
+
+    fun buildSetColorTempCommand(
+        colorTemp: Int,
+        durationMs: Int = 500,
+        id: Int = 1,
+    ): String {
+        val clamped = colorTemp.coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+        val effect = if (durationMs > 0) "smooth" else "sudden"
+        val dur = if (durationMs > 0) durationMs.coerceAtLeast(MIN_DURATION_MS) else 0
+        return """{"id":$id,"method":"set_ct_abx","params":[$clamped,"$effect",$dur]}""" + "\r\n"
+    }
+
+    fun buildSetRgbCommand(
+        rgb: Int,
+        durationMs: Int = 500,
+        id: Int = 1,
+    ): String {
+        val clamped = rgb.coerceIn(0, 0xFFFFFF)
+        val effect = if (durationMs > 0) "smooth" else "sudden"
+        val dur = if (durationMs > 0) durationMs.coerceAtLeast(MIN_DURATION_MS) else 0
+        return """{"id":$id,"method":"set_rgb","params":[$clamped,"$effect",$dur]}""" + "\r\n"
+    }
+
+    fun parseGetPropResponse(responseLine: String): YeelightBulbState? {
+        val match = GET_PROP_RESULT_REGEX.find(responseLine) ?: return null
+        val power = match.groupValues[1]
+        val bright = match.groupValues[2].toIntOrNull() ?: return null
+        val ct = match.groupValues[3].toIntOrNull() ?: return null
+        val rgb = match.groupValues[4].toIntOrNull() ?: return null
+        return YeelightBulbState(
+            powerOn = power.equals("on", ignoreCase = true),
+            brightness = bright,
+            colorTemp = ct,
+            rgb = rgb,
+        )
+    }
+
+    fun isOkResponse(responseLine: String): Boolean =
+        OK_RESULT_REGEX.containsMatchIn(responseLine)
+
+    /**
+     * Maps normalized dawn progress (0.0 -> 1.0) to a gentle sunrise ramp:
+     * brightness 1% -> 100% (quadratic curve so early minutes stay soft) and
+     * color temperature 2000K (warm candle amber) -> 4500K (crisp daylight).
+     */
+    fun computeDawnStep(progress: Float): YeelightDawnStep {
+        val t = progress.coerceIn(0f, 1f)
+        val easedBright = t * t
+        val brightness = (MIN_BRIGHTNESS + easedBright * (MAX_BRIGHTNESS - MIN_BRIGHTNESS))
+            .roundToInt()
+            .coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        val colorTemp = (DAWN_START_CT + t * (DAWN_END_CT - DAWN_START_CT))
+            .roundToInt()
+            .coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+        return YeelightDawnStep(brightness = brightness, colorTemp = colorTemp)
+    }
+
+    /**
+     * Parses `assets/yeelight_bulbs.json` without requiring Android's `org.json` runtime.
+     */
+    fun parseSeedJson(json: String): List<YeelightBulb> {
+        val arrayBody = BULBS_ARRAY_REGEX.find(json)?.groupValues?.get(1) ?: return emptyList()
+        return JSON_OBJECT_REGEX.findAll(arrayBody).mapNotNull { objMatch ->
+            val obj = objMatch.value
+            val strings = HashMap<String, String>()
+            JSON_STRING_FIELD_REGEX.findAll(obj).forEach { m ->
+                strings[m.groupValues[1]] = unescapeJson(m.groupValues[2])
+            }
+            val ints = HashMap<String, Int>()
+            JSON_INT_FIELD_REGEX.findAll(obj).forEach { m ->
+                m.groupValues[2].toIntOrNull()?.let { ints[m.groupValues[1]] = it }
+            }
+
+            val ad = strings["ad"] ?: return@mapNotNull null
+            val ip = strings["ip"] ?: return@mapNotNull null
+            val id = strings["id"] ?: return@mapNotNull null
+            val mac = strings["mac"] ?: return@mapNotNull null
+
+            YeelightBulb(
+                ad = ad,
+                xiaomiAd = strings["xiaomi_ad"] ?: ad,
+                ip = ip,
+                port = ints["port"] ?: DEFAULT_PORT,
+                id = normalizeHexId(id),
+                did = strings["did"].orEmpty(),
+                mac = normalizeMac(mac),
+                model = strings["model"].orEmpty(),
+                ssdpModel = strings["ssdp_model"].orEmpty(),
+                fwVer = strings["fw_ver"].orEmpty(),
+                ssdpFwVer = strings["ssdp_fw_ver"].orEmpty(),
+            )
+        }.toList()
+    }
+
+    private fun unescapeJson(value: String): String =
+        value
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+            .replace("\\/", "/")
+}

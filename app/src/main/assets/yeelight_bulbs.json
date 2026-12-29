@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "protocol": "yeelight_lan",
+  "ssdp_target": "wifi_bulb",
+  "ssdp_multicast": "239.255.255.250:1982",
+  "bulbs": [
+    {
+      "ad": "Ampul Orta",
+      "xiaomi_ad": "Yeelight Ampul Orta",
+      "ip": "192.168.0.210",
+      "port": 55443,
+      "id": "0x000000001b18b401",
+      "did": "454603777",
+      "mac": "B4:60:ED:4C:DC:15",
+      "model": "yeelink.light.colorc",
+      "ssdp_model": "colorc",
+      "fw_ver": "2.0.8_0016",
+      "ssdp_fw_ver": "16"
+    },
+    {
+      "ad": "Ampul Masa",
+      "xiaomi_ad": "Yeelight Ampul Masa",
+      "ip": "192.168.0.162",
+      "port": 55443,
+      "id": "0x000000001b18c1ba",
+      "did": "454607290",
+      "mac": "B4:60:ED:4C:E9:CE",
+      "model": "yeelink.light.colorc",
+      "ssdp_model": "colorc",
+      "fw_ver": "2.0.8_0016",
+      "ssdp_fw_ver": "16"
+    },
+    {
+      "ad": "Ampul Dolap",
+      "xiaomi_ad": "Yeelight Ampul Dolap",
+      "ip": "192.168.0.34",
+      "port": 55443,
+      "id": "0x000000001b183b3c",
+      "did": "454572860",
+      "mac": "B4:60:ED:4C:63:50",
+      "model": "yeelink.light.colorc",
+      "ssdp_model": "colorc",
+      "fw_ver": "2.0.8_0016",
+      "ssdp_fw_ver": "16"
+    }
+  ]
+}
