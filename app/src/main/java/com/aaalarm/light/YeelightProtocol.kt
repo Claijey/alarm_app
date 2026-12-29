@@ -12,6 +12,7 @@ object YeelightProtocol {
     const val SSDP_PORT = 1982
     const val SSDP_ST = "wifi_bulb"
     const val DEFAULT_PORT = 55443
+    const val MIIO_WAKE_PORT = 54321
 
     const val MIN_BRIGHTNESS = 1
     const val MAX_BRIGHTNESS = 100
@@ -25,6 +26,40 @@ object YeelightProtocol {
     private val LOCATION_REGEX = Regex("""yeelight://([^:/\s]+):(\d+)""", RegexOption.IGNORE_CASE)
     private val GET_PROP_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\]""")
     private val OK_RESULT_REGEX = Regex(""""result"\s*:\s*\[\s*"ok"\s*\]""", RegexOption.IGNORE_CASE)
+    private val RESPONSE_ID_REGEX = Regex(""""id"\s*:\s*(\d+)""")
+
+    /**
+     * Unauthenticated 32-byte MiIO hello packet sent to UDP 54321 to wake sleeping ESP8266
+     * Yeelight bulbs before opening/reconnecting TCP 55443.
+     */
+    fun buildMiioWakePacket(): ByteArray = ByteArray(32) { idx ->
+        when (idx) {
+            0 -> 0x21.toByte()
+            1 -> 0x31.toByte()
+            2 -> 0x00.toByte()
+            3 -> 0x20.toByte()
+            else -> 0xFF.toByte()
+        }
+    }
+
+    /**
+     * Extracts the normalized hex device ID from a MiIO UDP 54321 hello reply (bytes 8..11).
+     */
+    fun parseMiioWakeResponseId(packet: ByteArray, length: Int = packet.size): String? {
+        if (length < 16) return null
+        val b0 = packet[0].toInt() and 0xFF
+        val b1 = packet[1].toInt() and 0xFF
+        if (b0 != 0x21 || b1 != 0x31) return null
+        val idUnsigned = ((packet[8].toLong() and 0xFF) shl 24) or
+            ((packet[9].toLong() and 0xFF) shl 16) or
+            ((packet[10].toLong() and 0xFF) shl 8) or
+            (packet[11].toLong() and 0xFF)
+        if (idUnsigned == 0L || idUnsigned == 0xFFFFFFFFL) return null
+        return normalizeHexId(java.lang.Long.toHexString(idUnsigned))
+    }
+
+    fun extractResponseId(line: String): Int? =
+        RESPONSE_ID_REGEX.find(line)?.groupValues?.get(1)?.toIntOrNull()
 
     fun buildMSearchPayload(): ByteArray {
         val msg = buildString {
@@ -159,6 +194,34 @@ object YeelightProtocol {
         val effect = if (durationMs > 0) "smooth" else "sudden"
         val dur = if (durationMs > 0) durationMs.coerceAtLeast(MIN_DURATION_MS) else 0
         return """{"id":$id,"method":"set_rgb","params":[$clamped,"$effect",$dur]}""" + "\r\n"
+    }
+
+    /**
+     * Atomic Yeelight `set_scene` command for color temperature: powers the bulb on if off and
+     * applies both [colorTemp] and [brightness] in a single TCP round-trip (~15–20 ms).
+     */
+    fun buildSetSceneCtCommand(
+        colorTemp: Int,
+        brightness: Int,
+        id: Int = 1,
+    ): String {
+        val clampedCt = colorTemp.coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+        val clampedBright = brightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        return """{"id":$id,"method":"set_scene","params":["ct",$clampedCt,$clampedBright]}""" + "\r\n"
+    }
+
+    /**
+     * Atomic Yeelight `set_scene` command for RGB color: powers the bulb on if off and applies
+     * both [rgb] and [brightness] in a single TCP round-trip (~15–20 ms).
+     */
+    fun buildSetSceneRgbCommand(
+        rgb: Int,
+        brightness: Int,
+        id: Int = 1,
+    ): String {
+        val clampedRgb = rgb.coerceIn(0, 0xFFFFFF)
+        val clampedBright = brightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        return """{"id":$id,"method":"set_scene","params":["color",$clampedRgb,$clampedBright]}""" + "\r\n"
     }
 
     /**

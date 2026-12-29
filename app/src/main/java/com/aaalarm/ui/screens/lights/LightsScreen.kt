@@ -117,6 +117,10 @@ fun LightsScreen(
         com.aaalarm.ui.components.resolveCircadianPhase(LocalTime.now().hour)
     }
 
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshAllBulbs(autoRediscover = false)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -502,11 +506,12 @@ private fun BulbCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     val detailLine = when {
-                        status.checking -> "${bulb.ip} · kontrol ediliyor"
+                        status.checking && status.state == null -> "${bulb.ip} · bağlanıyor"
                         status.online && status.state != null -> {
                             val latency = status.latencyMs?.let { " · ${it} ms" }.orEmpty()
                             "${status.state.brightness}% · ${status.state.colorTemp}K$latency"
                         }
+                        status.online -> "${bulb.ip} · çevrimiçi"
                         else -> "${bulb.ip} · çevrimdışı"
                     }
                     Text(

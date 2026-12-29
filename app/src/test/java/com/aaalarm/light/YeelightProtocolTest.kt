@@ -233,4 +233,41 @@ class YeelightProtocolTest {
             assertFalse("Unexpected unescaped brace in: $line", Regex("""(?<!\\)[{}]""").containsMatchIn(line))
         }
     }
+
+    @Test
+    fun `builds atomic set_scene commands for ct and rgb`() {
+        assertEquals(
+            """{"id":7,"method":"set_scene","params":["ct",4500,100]}""" + "\r\n",
+            YeelightProtocol.buildSetSceneCtCommand(colorTemp = 4500, brightness = 100, id = 7),
+        )
+        assertEquals(
+            """{"id":8,"method":"set_scene","params":["color",16747563,60]}""" + "\r\n",
+            YeelightProtocol.buildSetSceneRgbCommand(rgb = 0xFF8C2B, brightness = 60, id = 8),
+        )
+    }
+
+    @Test
+    fun `extracts JSON-RPC response id and ignores unsolicited props notifications`() {
+        assertEquals(102, YeelightProtocol.extractResponseId("""{"id":102,"result":["ok"]}"""))
+        assertEquals(4, YeelightProtocol.extractResponseId("""{"id": 4, "result":["on","10","4000","16769280"]}"""))
+        assertNull(YeelightProtocol.extractResponseId("""{"method":"props","params":{"power":"on"}}"""))
+    }
+
+    @Test
+    fun `builds MiIO wake packet and parses device id from reply`() {
+        val hello = YeelightProtocol.buildMiioWakePacket()
+        assertEquals(32, hello.size)
+        assertEquals(0x21, hello[0].toInt() and 0xFF)
+        assertEquals(0x31, hello[1].toInt() and 0xFF)
+
+        val reply = ByteArray(32) { 0xFF.toByte() }
+        reply[0] = 0x21
+        reply[1] = 0x31
+        reply[8] = 0x1B
+        reply[9] = 0x18
+        reply[10] = 0xB4.toByte()
+        reply[11] = 0x01
+        assertEquals("0x000000001b18b401", YeelightProtocol.parseMiioWakeResponseId(reply))
+        assertNull(YeelightProtocol.parseMiioWakeResponseId(ByteArray(8)))
+    }
 }

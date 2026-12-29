@@ -3,7 +3,7 @@
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-16181D?style=flat-square&labelColor=0D0E11&color=F5A65B)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-16181D?style=flat-square&labelColor=0D0E11&color=6B7FA3)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-16181D?style=flat-square&labelColor=0D0E11&color=F5A65B)
-![Tests](https://img.shields.io/badge/Unit%20Tests-27%2F27%20Passing-16181D?style=flat-square&labelColor=0D0E11&color=6B7FA3)
+![Tests](https://img.shields.io/badge/Unit%20Tests-30%2F30%20Passing-16181D?style=flat-square&labelColor=0D0E11&color=6B7FA3)
 
 **AAALarm** is a circadian-first Android alarm clock, dawn simulator, anti-snooze mission engine, and passive sleep coach crafted with a calm, tactile warm-dark bedside instrument aesthetic inspired by Braun, Oura, Apple Sleep, and Rise Science.
 

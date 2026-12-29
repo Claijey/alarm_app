@@ -39,6 +39,7 @@ data class YeelightCommandResult(
     val rawResponse: String? = null,
     val errorMessage: String? = null,
     val latencyMs: Long = 0L,
+    val udpAlive: Boolean = false,
 )
 
 data class YeelightDawnStep(
